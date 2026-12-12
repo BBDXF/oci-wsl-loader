@@ -1,0 +1,6 @@
+name: t
+type: kvm-vm
+format: raw
+base: base.raw
+snapshots: {mode: dm-snapshot}
+kvm: {devices: {usb: {ports: {table: [{name: a, hostports: ["usb1"], guest_slot: 1}]}}}}

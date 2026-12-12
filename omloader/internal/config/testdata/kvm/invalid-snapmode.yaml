@@ -1,0 +1,5 @@
+name: t
+type: kvm-vm
+format: raw
+base: base.raw
+snapshots: {mode: overlayfs}

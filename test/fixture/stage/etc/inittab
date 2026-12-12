@@ -1,0 +1,3 @@
+::sysinit:/bin/mount -t proc proc /proc
+::sysinit:/bin/echo "GUEST_BOOT_OK version=$(cat /etc/wsl-oci-version) hostname=$(hostname)"
+::sysinit:/bin/poweroff -f

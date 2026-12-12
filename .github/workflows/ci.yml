@@ -1,0 +1,48 @@
+name: ci
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - name: Build engine
+        working-directory: omloader
+        run: go build ./cmd/omloader
+
+      - name: Build static engine binary
+        working-directory: omloader
+        run: CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader
+
+      - name: Build minimal rootfs (oci-wsl-loader distro tarball)
+        run: sudo bash scripts/build-minimal-rootfs.sh
+
+      - name: Show artifacts
+        run: |
+          ls -lh omloader/omloader-static
+          ls -lh dist/
+
+      - name: Upload minimal rootfs
+        uses: actions/upload-artifact@v4
+        with:
+          name: oci-wsl-loader-minimal-rootfs
+          path: dist/minimal-rootfs.tar
+          if-no-files-found: error
+
+      - name: Upload static engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: oci-wsl-loader-static
+          path: omloader/omloader-static
+          if-no-files-found: error

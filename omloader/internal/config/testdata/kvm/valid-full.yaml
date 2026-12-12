@@ -1,0 +1,37 @@
+name: t
+type: kvm-vm
+format: raw
+base: base.raw
+snapshots: {mode: dm-snapshot}
+kvm:
+  profile: windows
+  firmware: uefi
+  secure_boot: true
+  tpm: none
+  machine: q35
+  cpu: {model: host, sockets: 1, cores: auto, threads: 2, flags: ["+invtsc"], hyperv: auto}
+  memory: 8G
+  resources: {vcpus: 8, reserve_threads: 2, governor: performance}
+  disk: {bus: nvme, cache: none, aio: io_uring, discard: unmap, serial: omloader-root, boot_index: 1}
+  extra_disks:
+    - {file: extra/virtio-win.iso, media: cdrom, readonly: true, bus: sata}
+    - {file: data/d1.raw, writable: true, snapshot: true, bus: virtio}
+  boot_order: [disk, cdrom]
+  net: {mode: user, model: e1000e, mac: "52:54:00:12:34:56", hostfwd: ["tcp::2222-:22"]}
+  display:
+    mode: local
+    local: {toolkit: sdl, vga: std, resolution: 1920x1080, monitors: 1}
+    debug_vnc: {enabled: true, bind: loopback, password: secret}
+  devices:
+    usb:
+      xhci: {p2: 15, p3: 15}
+      ports:
+        policy: table
+        table:
+          - {name: front-1, hostports: ["1-6.1", "2-8.1"], guest_slot: 1}
+          - {name: rear, hostports: ["1-3"], optout: true}
+    input: {hid: auto, evdev: [], grab_toggle: "lctrl+rctrl"}
+  shares: {folder: {enabled: true, tag: hostshare, readonly: true}}
+  exit: {action: tui, stop_timeout_sec: 45}
+  debug: {accel: tcg}
+  qemu_args: ["-device", "usb-tablet"]

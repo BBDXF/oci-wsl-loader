@@ -1,0 +1,41 @@
+ENV XDG_RUNTIME_DIR=/run/omloader/kvm/vm1/xdg
+ENV LIBSEAT_BACKEND=builtin
+ENV WLR_BACKENDS=drm,libinput
+ENV WLR_RENDERER=pixman
+ENV WLR_NO_HARDWARE_CURSORS=1
+ENV WLR_LIBINPUT_NO_DEVICES=1
+ENV SDL_VIDEODRIVER=x11
+ENV SDL_RENDER_DRIVER=software
+cage
+-s
+--
+qemu-system-x86_64
+-name omloader-vm1,process=omloader-vm1
+-nodefaults
+-no-user-config
+-monitor none
+-pidfile /run/omloader/kvm/vm1/qemu.pid
+-machine q35,accel=kvm,usb=off,smm=off
+-cpu host,migratable=off
+-smp 6,sockets=1,cores=3,threads=2
+-m 8192M
+-rtc base=utc
+-object rng-random,id=rng0,filename=/dev/urandom
+-device virtio-rng-pci,rng=rng0
+-drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+-drive if=pflash,format=raw,unit=1,file=/mnt/snap/vm1/n1.state/OVMF_VARS.fd
+-device qemu-xhci,id=omxhci,p2=15,p3=15
+-device usb-kbd,bus=omxhci.0,port=15
+-device usb-tablet,bus=omxhci.0,port=14
+-blockdev driver=host_device,node-name=osdisk-file,filename=/dev/mapper/oml-vm1-n1,cache.direct=on,cache.no-flush=off,aio=native,discard=unmap
+-blockdev driver=raw,node-name=osdisk,file=osdisk-file
+-object iothread,id=io1
+-device virtio-blk-pci,drive=osdisk,serial=omloader-root,bootindex=0,iothread=io1,num-queues=6,write-cache=on
+-netdev user,id=net0
+-device virtio-net-pci,netdev=net0
+-display sdl,gl=off,full-screen=on
+-device VGA
+-qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait
+-chardev socket,id=qmpctl,path=/run/omloader/kvm/vm1/qmp-ctl.sock,server=on,wait=off
+-mon chardev=qmpctl,mode=control
+-serial file:/run/omloader/kvm/vm1/serial.log

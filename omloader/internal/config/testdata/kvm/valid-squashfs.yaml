@@ -1,0 +1,8 @@
+name: t
+type: kvm-vm
+format: raw-squashfs
+base: base.raw.sqfs
+raw_size: 1073741824
+sha256: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+snapshots: {mode: dm-snapshot}
+kvm: {profile: legacy, firmware: bios}

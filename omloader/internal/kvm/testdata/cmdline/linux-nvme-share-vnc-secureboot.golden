@@ -1,0 +1,54 @@
+ENV XDG_RUNTIME_DIR=/run/omloader/kvm/vm1/xdg
+ENV LIBSEAT_BACKEND=builtin
+ENV WLR_BACKENDS=drm,libinput
+ENV WLR_RENDERER=pixman
+ENV WLR_NO_HARDWARE_CURSORS=1
+ENV WLR_LIBINPUT_NO_DEVICES=1
+ENV SDL_VIDEODRIVER=x11
+ENV SDL_RENDER_DRIVER=software
+cage
+-s
+--
+qemu-system-x86_64
+-name omloader-vm1,process=omloader-vm1
+-nodefaults
+-no-user-config
+-monitor none
+-pidfile /run/omloader/kvm/vm1/qemu.pid
+-machine q35,accel=kvm,usb=off,smm=on,memory-backend=mem
+-cpu host,migratable=off
+-smp 6,sockets=1,cores=3,threads=2
+-m 8192M
+-object memory-backend-memfd,id=mem,size=8192M,share=on
+-rtc base=utc
+-object rng-random,id=rng0,filename=/dev/urandom
+-device virtio-rng-pci,rng=rng0
+-global driver=cfi.pflash01,property=secure,value=on
+-drive if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd
+-drive if=pflash,format=raw,unit=1,file=/mnt/snap/vm1/n1.state/OVMF_VARS.fd
+-device qemu-xhci,id=omxhci,p2=15,p3=15
+-device usb-kbd,bus=omxhci.0,port=15
+-device usb-tablet,bus=omxhci.0,port=14
+-blockdev driver=host_device,node-name=osdisk-file,filename=/dev/mapper/oml-vm1-n1,cache.direct=off,cache.no-flush=off,aio=threads,discard=unmap
+-blockdev driver=raw,node-name=osdisk,file=osdisk-file
+-object iothread,id=io1
+-device nvme,drive=osdisk,serial=omloader-root,bootindex=0
+-drive file=/mnt/images/omloader/images/vm1/data.img,if=none,id=xd0,format=raw,cache=none
+-device virtio-scsi-pci,id=scsi0
+-device scsi-hd,bus=scsi0.0,drive=xd0
+-drive file=/mnt/images/omloader/images/vm1/tools.iso,if=none,id=xd1,format=raw,cache=none,readonly=on
+-device scsi-cd,bus=scsi0.0,drive=xd1
+-netdev user,id=net0
+-device virtio-net-pci,netdev=net0
+-display sdl,gl=off,full-screen=on
+-device virtio-vga,xres=1920,yres=1080
+-object secret,id=vncsec,file=/run/omloader/kvm/vm1/vnc.pw
+-vnc 127.0.0.1:0,password-secret=vncsec
+-chardev socket,id=vfs0,path=/run/omloader/kvm/vm1/virtiofsd.sock
+-device vhost-user-fs-pci,chardev=vfs0,tag=hostshare
+-qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait
+-chardev socket,id=qmpctl,path=/run/omloader/kvm/vm1/qmp-ctl.sock,server=on,wait=off
+-mon chardev=qmpctl,mode=control
+-serial file:/run/omloader/kvm/vm1/serial.log
+-d guest_errors
+WARN qemu_args escape hatch in use: 2 argument(s) appended verbatim (unsupported)

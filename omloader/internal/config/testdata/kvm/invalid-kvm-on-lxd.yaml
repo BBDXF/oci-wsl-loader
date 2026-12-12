@@ -1,0 +1,6 @@
+name: t
+type: lxd-vm
+format: raw
+base: base.raw
+snapshots: {mode: dm-snapshot}
+kvm: {profile: linux}

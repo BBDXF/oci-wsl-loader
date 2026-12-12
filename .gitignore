@@ -1,0 +1,14 @@
+# build artifacts
+build/
+dist/
+images/
+snapshots/
+
+# compiled engine binaries
+omloader/omloader
+omloader/omloader.bin
+omloader/omloader-static
+
+# local test fixture output
+test/img/
+*.log

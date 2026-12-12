@@ -1,0 +1,6 @@
+name: t
+type: kvm-vm
+format: raw
+base: base.raw
+snapshots: {mode: dm-snapshot}
+kvm: {exit: {action: explode}}

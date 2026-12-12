@@ -1,0 +1,16 @@
+run truncate -s 1048576 $SNAP/vm1/n1.cow
+run losetup -r -f --show --direct-io=on $IMG/vm1/base.raw
+run losetup -f --show --direct-io=on $SNAP/vm1/n1.cow
+run dmsetup create oml-vm1-n1 --table 0 2048 snapshot /dev/loop0 /dev/loop1 P 8
+start qemu
+qmp-close qmp.sock
+start devd
+start inhibit
+signal inhibit terminated
+signal devd terminated
+run /usr/bin/omloader devd restore --run-dir $RUN
+qmp-close qmp-ctl.sock
+run dmsetup remove oml-vm1-n1
+run losetup -d /dev/loop1
+run losetup -d /dev/loop0
+run systemctl poweroff

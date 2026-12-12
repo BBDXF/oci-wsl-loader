@@ -1,0 +1,6 @@
+NAME="BusyboxTest"
+ID=busyboxtest
+ID_LIKE=busybox
+VERSION_ID=1.0
+PRETTY_NAME="WSL OCI Busybox Test"
+HOME_URL="https://example.invalid"

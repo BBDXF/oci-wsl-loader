@@ -1,0 +1,159 @@
+#!/usr/bin/env bash
+# build-minimal-rootfs.sh — 打一个"开机直达 omloader TUI"的最小 WSL rootfs。
+#
+# 产出：dist/minimal-rootfs.tar（可直接 `wsl --import` 进 WSL2）
+# 用：sudo bash scripts/build-minimal-rootfs.sh
+#
+# 说明：本项目核心卖点是"LXD/OCI 镜像附加到 WSL kernel 直接启动 + 快照 + TUI"。
+# 这个 rootfs 就是用户的"发行版"：busybox 基础 + 静态 omloader 引擎，
+# 登录后（wsl -d <distro>）直接进入 omloader TUI，无需装任何东西。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+STAGE="$ROOT/build/wsl-rootfs"
+DIST="$ROOT/dist"
+OMBIN="$ROOT/omloader/omloader-static"
+
+echo "==================== 1. prerequisites ===================="
+[ -x "$OMBIN" ] || { echo "build the static engine first: cd omloader && CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader"; exit 1; }
+# a static busybox (download once, cache it)
+BUSDIR="$ROOT/build/busybox-static"
+BUSBOX="$BUSDIR/busybox"
+if [ ! -x "$BUSBOX" ]; then
+  mkdir -p "$BUSDIR"
+  echo "downloading static busybox 1.35.0 ..."
+  curl -sL -o "$BUSBOX" \
+    https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox || { echo "download failed"; exit 1; }
+  chmod +x "$BUSBOX"
+fi
+file "$BUSBOX" | grep -q "statically linked" || { echo "busybox is not static"; exit 1; }
+
+echo "==================== 2. assemble rootfs ===================="
+rm -rf "$STAGE"
+mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,var/lib/omloader,proc,sys,dev,tmp,run,mnt,opt,home,var/run,usr/sbin,usr/lib/systemd}
+
+# busybox applets
+cp "$BUSBOX" "$STAGE/bin/busybox"
+# applets the omloader engine + systemd-nspawn need at runtime
+for a in sh init mount umount mkdir ls cat echo env hostname ip sleep poweroff reboot login getty mdev setfont clear uname grep sed vi \
+         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar; do
+  ln -sf busybox "$STAGE/bin/$a"
+done
+ln -sf busybox "$STAGE/sbin/init"
+ln -sf busybox "$STAGE/sbin/poweroff"
+ln -sf busybox "$STAGE/usr/sbin/mount"
+ln -sf busybox "$STAGE/usr/sbin/umount"
+
+# static omloader engine
+cp "$OMBIN" "$STAGE/usr/local/lib/omloader/omloader"
+ln -sf ../lib/omloader/omloader "$STAGE/usr/local/bin/omloader"
+
+echo "==================== 2b. bundle systemd-nspawn + deps ===================="
+# The WSL adapter boots guest images via systemd-nspawn on the host PATH. On a
+# real WSL host this lives in the distro; inside this self-contained oci-wsl-loader
+# distro we must carry our own. Copy the running host's nspawn and its dynamic
+# deps (detected via ldd so versions always match). Omitting this makes the
+# TUI render but guest boots fail with "systemd-nspawn: not found".
+NSPAWN="$(command -v systemd-nspawn || true)"
+if [ -n "$NSPAWN" ]; then
+  install -Dm755 "$NSPAWN" "$STAGE/usr/sbin/systemd-nspawn"
+  # copy every dynamic dependency nspawn resolves (skip vdso)
+  for lib in $(ldd "$NSPAWN" | grep -oE '/[^ (]+' | grep -v vdso | sort -u); do
+    rel="${lib#/}"
+    install -Dm755 "$lib" "$STAGE/$rel"
+  done
+  echo "bundled: $NSPAWN + $(ldd "$NSPAWN" | grep -c '/') dynamic deps"
+else
+  echo "WARNING: systemd-nspawn not found on host; guest boots in this distro will fail"
+fi
+
+echo "==================== 3. config: storage + boot-to-TUI ===================="
+# persistent storage inside the (persistent) WSL rootfs
+mkdir -p "$STAGE/var/lib/omloader"/{images,snapshots,data,cache}
+cat > "$STAGE/etc/omloader.yaml" <<EOF
+storage:
+  images:
+    path: /var/lib/omloader/images
+  snapshots:
+    path: /var/lib/omloader/snapshots
+data:
+  default_location: /var/lib/omloader/data
+cache:
+  path: /var/lib/omloader/cache
+guest:
+  init: accept-defaults
+EOF
+
+# WSL: no systemd (we own the console), automount off (we manage mounts ourselves).
+# The TUI is launched from /root/.profile on login (below), not from [boot] command
+# (that would run detached at VM boot with no TTY).
+cat > "$STAGE/etc/wsl.conf" <<EOF
+[boot]
+systemd=false
+
+[automount]
+enabled=false
+
+[interop]
+enabled=true
+appendWindowsPath=false
+EOF
+
+# minimal passwd/group (root)
+cat > "$STAGE/etc/passwd" <<'EOF'
+root:x:0:0:root:/root:/bin/sh
+EOF
+cat > "$STAGE/etc/group" <<'EOF'
+root:x:0:
+EOF
+cat > "$STAGE/etc/hosts" <<'EOF'
+127.0.0.1 localhost
+EOF
+printf 'oci-wsl-loader\n' > "$STAGE/etc/hostname"
+
+# boot-to-TUI launcher: on login into the distro, run the omloader TUI; if it
+# quits, drop to a shell.
+cat > "$STAGE/root/.profile" <<'EOF'
+# oci-wsl-loader: boot straight into the omloader TUI (fall back to a shell on quit).
+# Add /usr/sbin + busybox dirs so the bundled systemd-nspawn and coreutils
+# are found by the WSL boot adapter and the console shell.
+export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
+if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
+    /usr/local/bin/omloader tui --images-root /var/lib/omloader/images \
+        --snap-root /var/lib/omloader/snapshots --data-root /var/lib/omloader/data
+    echo
+    echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
+fi
+EOF
+chmod 700 "$STAGE/root"
+chmod 600 "$STAGE/root/.profile"
+
+# WSL enters the distro with a LOGIN shell (argv0 = -sh), which reads /etc/profile
+# (and .profile only if the profile sources it). Put the boot-to-TUI launcher in
+# /etc/profile so it always runs on login, guarded by a tty check so non-interactive
+# `wsl -d distro -e cmd` invocations do not launch the TUI.
+cat > "$STAGE/etc/profile" <<'EOF'
+# oci-wsl-loader: boot straight into the omloader TUI (fall back to a shell on quit).
+export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
+if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
+    /usr/local/bin/omloader tui --images-root /var/lib/omloader/images \
+        --snap-root /var/lib/omloader/snapshots --data-root /var/lib/omloader/data
+    echo
+    echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
+fi
+EOF
+chmod 644 "$STAGE/etc/profile"
+
+echo "==================== 4. package for wsl --import ===================="
+rm -rf "$DIST"; mkdir -p "$DIST"
+sudo tar -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
+sudo chown "$(id -u)":"$(id -g)" "$DIST/minimal-rootfs.tar"
+echo "built: $DIST/minimal-rootfs.tar ($(du -h "$DIST/minimal-rootfs.tar" | cut -f1))"
+echo
+echo "import into WSL (from Windows PowerShell):"
+echo "  wsl --import oci-wsl-loader <install-dir> $DIST/minimal-rootfs.tar"
+echo "  wsl -d oci-wsl-loader"
+echo "  # → boots straight into the omloader TUI"
+echo
+echo "sanity: engine runs static in the staged rootfs:"
+sudo chroot "$STAGE" /usr/local/bin/omloader version

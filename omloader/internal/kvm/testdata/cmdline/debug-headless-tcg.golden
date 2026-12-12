@@ -1,0 +1,30 @@
+qemu-system-x86_64
+-name omloader-vm1,process=omloader-vm1
+-nodefaults
+-no-user-config
+-monitor none
+-pidfile /run/omloader/kvm/vm1/qemu.pid
+-machine q35,accel=tcg,usb=off,smm=off
+-accel tcg,thread=multi
+-cpu max
+-smp 6,sockets=1,cores=3,threads=2
+-m 8192M
+-rtc base=utc
+-object rng-random,id=rng0,filename=/dev/urandom
+-device virtio-rng-pci,rng=rng0
+-device qemu-xhci,id=omxhci,p2=15,p3=15
+-device usb-kbd,bus=omxhci.0,port=15
+-device usb-mouse,bus=omxhci.0,port=14
+-blockdev driver=host_device,node-name=osdisk-file,filename=/dev/mapper/oml-vm1-n1,cache.direct=on,cache.no-flush=off,aio=native,discard=unmap,read-only=on
+-blockdev driver=raw,node-name=osdisk,file=osdisk-file,read-only=on
+-object iothread,id=io1
+-device virtio-blk-pci,drive=osdisk,serial=omloader-root,bootindex=1,iothread=io1,num-queues=6,write-cache=on
+-display none
+-device VGA
+-qmp unix:/run/omloader/kvm/vm1/qmp.sock,server,nowait
+-chardev socket,id=qmpctl,path=/run/omloader/kvm/vm1/qmp-ctl.sock,server=on,wait=off
+-mon chardev=qmpctl,mode=control
+-kernel /mnt/images/omloader/images/vm1/vmlinuz
+-initrd /mnt/images/omloader/images/vm1/init.gz
+-append 'console=ttyS0 quiet'
+-serial stdio

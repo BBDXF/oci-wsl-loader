@@ -1,0 +1,195 @@
+// Command omloader: WSL boot adapter (boot-wsl).
+//
+// This is the WSL2 adaptation seam. Bare-metal omloader boots by handing the
+// COW-overlay rootfs to the loader init, which switch_root's into it and exec's
+// the guest init. Inside WSL2 you cannot switch_root away the WSL initramfs
+// (that would tear down the WSL VM and cut the host link), so instead we build
+// the exact same read-only squashfs base + overlayfs COW stack via
+// boot.BuildPlan + boot.ExecuteOverlay and then launch the guest rootfs with
+// systemd-nspawn, running on the shared WSL kernel in an isolated namespace.
+// No docker daemon, no port mapping -- independent-system boot.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"omloader/internal/boot"
+	"omloader/internal/config"
+	"omloader/internal/snapmgr"
+)
+
+func runBootWSL(args []string, out, errw io.Writer) int {
+	fail := func(err error) int { fmt.Fprintln(errw, "error:", err); return 1 }
+	fs := flag.NewFlagSet("boot-wsl", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	image := fs.String("image", "", "image name")
+	snap := fs.String("snapshot", "", "current (default) | base | <snapshot label>")
+	eph := fs.Bool("ephemeral", false, "throwaway boot (nothing is kept)")
+	ro := fs.Bool("ro", false, "boot the squashfs base read-only (no COW)")
+	cfg := fs.String("c", "", "global omloader.yaml")
+	ir := fs.String("images-root", "", "images root (default storage.images.path)")
+	sr := fs.String("snap-root", "", "snapshots root (default storage.snapshots.path)")
+	dataRoot := fs.String("data-root", "", "data volumes root")
+	dry := fs.Bool("dry-run", false, "print the plan and nspawn command, change nothing")
+	asRoot := fs.Bool("root", true, "run systemd-nspawn as the guest root user (set --root=false for a login shell)")
+	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
+	bootFlag := fs.Bool("boot", false, "run the guest via systemd-nspawn --boot (systemd as PID 1). Default: run the adapter-computed guest init directly (works for systemd and busybox).")
+	network := fs.Bool("network", false, "give the guest a private network namespace (--private-network)")
+	acceptDefaults := fs.Bool("accept-defaults", false, "apply first-boot defaults without asking")
+	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
+		return 1
+	}
+	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
+		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+	}
+	g, err := config.Load(*cfg, "")
+	if err != nil {
+		return fail(err)
+	}
+	if *ir == "" {
+		*ir = g.Config.Storage.Images.Path
+	}
+	if *sr == "" {
+		*sr = g.Config.Storage.Snapshots.Path
+	}
+	dir := filepath.Join(*ir, *image)
+	res, err := config.Load(*cfg, filepath.Join(dir, "image.yaml"))
+	if err != nil {
+		return fail(err)
+	}
+	if res.Image.Type == "lxd-vm" || res.Image.Type == "kvm-vm" {
+		return fail(fmt.Errorf("boot-wsl supports container/OCI images only (type %q); VM needs nested KVM", res.Image.Type))
+	}
+	if res.Image.Snapshots.Mode != "overlayfs" {
+		return fail(fmt.Errorf("boot-wsl requires overlayfs snapshot mode (image uses %q)", res.Image.Snapshots.Mode))
+	}
+
+	ini, skipInit, err := boot.ResolveInit(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, *image, dir,
+		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
+	if err != nil {
+		return fail(err)
+	}
+	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
+		Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
+		DryRun: *dry, NoKexec: true, Ephemeral: *eph, RO: *ro, NoInject: true,
+		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw}
+	plan, err := boot.BuildPlan(o, res, dir)
+	if err != nil {
+		return fail(err)
+	}
+	var r boot.Runner = &boot.ExecRunner{}
+	if *dry {
+		r = &boot.DryRunner{Out: out}
+	} else {
+		CancelAutoCreate(out)
+	}
+	spec, err := boot.ExecuteOverlay(o, res, plan, r)
+	if err != nil {
+		return fail(err)
+	}
+
+	desc := "continuing live state"
+	if plan.Ephemeral {
+		desc = "ephemeral boot (nothing kept)"
+	} else if plan.ReadOnly {
+		desc = "read-only base (no COW)"
+	}
+	fmt.Fprintf(out, "omloader: boot-wsl %s: %s [layer %s]\n", *image, desc, plan.Target)
+	if *dry {
+		fmt.Fprintf(out, "root: %s\ninit: %s\n", spec.NewRoot, strings.Join(spec.Init, " "))
+		return 0
+	}
+	if len(spec.Init) == 0 {
+		spec.Init = []string{"/sbin/init"}
+	}
+	// In bare-metal omloader the loader init switch_root's into NewRoot and keeps
+	// the mounts alive. Here we run nspawn (which mounts into its own namespace),
+	// so after the guest exits we must tear the overlay stack back down in reverse
+	// order, or stale mounts accumulate on the host.
+	defer func() {
+		root := spec.NewRoot
+		children := []string{
+			filepath.Join(root, "lib", "modules"),
+			filepath.Join(root, ".omloader", "bin"),
+			filepath.Join(root, ".omloader", "busybox"),
+		}
+		for _, c := range children {
+			runMountOut("umount", "-lf", c)
+		}
+		runMountOut("umount", "-lf", root)
+		runMountOut("umount", "-lf", filepath.Join("/run", "omloader", "base"))
+		// The guest has shut down and returned to the host, so this image is no
+		// longer running: allow snapshot/revert again.
+		_ = (&snapmgr.Store{Root: *sr, Image: *image}).ClearInUse()
+	}()
+	return launchNspawn(out, errw, *nspawn, *bootFlag, *asRoot, *network, spec)
+}
+
+// launchNspawn runs systemd-nspawn into the mounted overlay rootfs. It returns
+// the exit code of the nspawn process (0 = guest exited cleanly).
+func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot, network bool, spec *boot.SwitchSpec) int {
+	args := []string{"--directory", spec.NewRoot}
+	if bootFlag {
+		args = append(args, "--boot")
+	}
+	if !asRoot {
+		args = append(args, "-U", "--user", "0")
+	}
+	if network {
+		args = append(args, "--private-network")
+	}
+	// Tell the guest we are not the "real" WSL first distro, so WSL-specific
+	// traces (interop mounts, WSL_DISTRO_NAME autoconfig) are not assumed.
+	env := append(os.Environ(), "OMLOADER=wsl", "WSL_BOOT=omloader")
+	args = append(args, "--")
+	args = append(args, spec.Init...)
+	if nspawnBin == "echo" {
+		fmt.Fprintf(out, "systemd-nspawn %s\n", strings.Join(args, " "))
+		return 0
+	}
+	cmd := exec.Command(nspawnBin, args...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = out
+	cmd.Stderr = errw
+	cmd.Env = env
+	if err := cmd.Run(); err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return ee.ExitCode()
+		}
+		return failWsl(errw, err)
+	}
+	return 0
+}
+
+func failWsl(errw io.Writer, err error) int {
+	fmt.Fprintln(errw, "error:", err)
+	return 1
+}
+
+// runMountOut runs umount and discards the result (best-effort teardown).
+func runMountOut(name string, args ...string) {
+	_ = exec.Command(name, args...).Run()
+}
+
+// inWSL reports whether we are running inside a WSL2 environment (the boot-wsl
+// path applies, not the bare-metal switch_root path). Detected via the WSL
+// interop marker on the kernel command line and the /proc/version string.
+func inWSL() bool {
+	if b, err := os.ReadFile("/proc/version"); err == nil {
+		if i := strings.Index(string(b), "microsoft-standard-WSL"); i > 0 || strings.Index(string(b), "WSL2") > 0 {
+			return true
+		}
+	}
+	if b, err := os.ReadFile("/proc/cmdline"); err == nil {
+		if strings.Contains(string(b), "WSL_INTEROP") || strings.Contains(string(b), "wsl") {
+			return true
+		}
+	}
+	return false
+}

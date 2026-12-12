@@ -1,0 +1,45 @@
+#!/bin/sh
+# omloader payload hook (Debian live-boot, scripts/live-bottom): copy the omloader payload from the
+# initramfs (/omloader-payload/root, appended as an extra initrd) into the live root ${rootmnt}.
+# A missing payload is an error: print path + fix, then drop to the initramfs shell (no silent fallback).
+PREREQ=""
+prereqs() { echo "$PREREQ"; }
+case "$1" in prereqs) prereqs; exit 0;; esac
+
+src=/omloader-payload/root
+dst="${rootmnt:-/root}"
+log() { echo "omloader-payload: $*"; [ -w /dev/kmsg ] && echo "omloader-payload: $*" >/dev/kmsg; }
+fatal() {
+	log "ERROR: $1"
+	log "fix:   $2"
+	if command -v panic >/dev/null 2>&1; then panic "omloader-payload: $1"; fi
+	echo "dropping to a shell (exit to continue booting without omloader)"
+	sh </dev/console >/dev/console 2>&1
+	exit 1
+}
+
+# cp_noclobber SRC DST: copy files/symlinks that do not exist in DST yet, recursing into directories
+# (busybox `cp -an` skips a whole directory tree once the directory itself exists).
+cp_noclobber() {
+	for s in "$1"/* "$1"/.[!.]*; do
+		[ -e "$s" ] || [ -L "$s" ] || continue
+		t="$2/${s##*/}"
+		if [ -d "$s" ] && [ ! -L "$s" ]; then
+			[ -d "$t" ] || mkdir -p "$t" || return 1
+			cp_noclobber "$s" "$t" || return 1
+		elif [ ! -e "$t" ] && [ ! -L "$t" ]; then
+			cp -a "$s" "$t" || return 1
+		fi
+	done
+}
+
+[ -d "$src" ] || fatal "$src missing (payload not loaded as an extra initrd)" "copy out/omloader-payload.cpio.gz to <data>/omloader/inject/omloader-payload.cpio.gz and boot via the Ventoy F6 menu"
+[ -d "$dst/etc" ] || fatal "live root $dst/etc not found" "only Debian live ISOs (live-boot) are supported"
+cp -af "$src/." "$dst/" || fatal "copy $src -> $dst failed" "check free RAM of the live overlay"
+# add-on tools (kexec, qemu-img, ... + libs): never replace what the base already ships
+if [ -d /omloader-payload/extra ]; then
+	cp_noclobber /omloader-payload/extra "$dst" || fatal "copy /omloader-payload/extra -> $dst failed" "check free RAM of the live overlay"
+fi
+printf 'mode=live\nbase=debian\n' >"$dst/etc/omloader-injected"
+log "payload installed into $dst (mode=live base=debian)"
+exit 0

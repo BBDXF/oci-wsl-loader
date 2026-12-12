@@ -1,0 +1,24 @@
+ OCI Metal Loader  [1:Images] 2:Pull  3:Storage  4:Network  5:Settings    ASCII
+ omloader v9.9  |  store 3.0 GiB free / 8.0 GiB (store-file)  |  net 10.0.0.5
+ alpine  type=lxd-container  mode=overlayfs  live on=b  snapshots=3        5/5
+   base (original image)
+ `--   a  [frozen] #golden  4.0 KiB
+     |-- * b  [frozen]  8.0 KiB
+     |   `-- * current (you are here)  1.0 KiB
+     `--   c  0 B
+
+
+
+
+
+
+
+
+
+
+
+--------------------------------------------------------------------------------
+ c  parent=a  created=2026-01-03T10:00:00Z  size=0 B
+ tags:
+ note:
+ Enter:boot  Space/m:menu  e:ephemeral  s:snapshot  r:revert  d:delete  ?:help
