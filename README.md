@@ -82,6 +82,24 @@ sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --ephemeral \
 
 > host 模式最贴近 WSL"共享内核一起用"的定位：多个系统与宿主同网段、互相可直接访问（例如实例间走 IP 直连）。注意 host 模式共享网络栈，两个实例监听同一端口会冲突——需要的话用不同端口。
 
+### Shell 直达 guest（像 `wsl -d` 一样）
+
+想直接进某个系统的 shell，用 `boot-wsl shell`——**如果实例已在跑就附加进去，没跑就启动并保持交互**，不用重新 boot：
+
+```bash
+# 附加到已在运行的实例（或启动它并停在里面）
+sudo omloader.bin boot-wsl shell --image ubuntu-wsl
+# 同镜像多实例：指定 index
+sudo omloader.bin boot-wsl shell --image ubuntu-wsl --index 1
+```
+
+- 通过 `systemd-machined` 找机器 Leader PID，再 `nsenter --mount --uts --ipc --pid` 进入 guest 的命名空间——busybox 和 systemd guest 都适用（`machinectl shell` 只对 systemd guest 有效）。
+- 与"并发限制"不同，shell 附加**不占用新 loop 设备**，也不影响快照锁（实例已锁，退出后自然释放）。
+
+### TUI 里导入本地 rootfs
+
+TUI 的 Pull 界面除了在线拉镜像，还能导入本地 `wsl --export` 的 rootfs tar：在来源列表按 **`i`**，填 tar 路径 + 镜像名即可（走 `import wsl` 的同一套清洗 + squashfs 流程）。
+
 ### 并发限制
 
 - **loop 设备**：WSL 宿主一般 8 个（`/dev/loop0-7`），每个运行的系统占 1 个挂只读 base。超出会报 `no loop devices`，需逐个退出释放。
