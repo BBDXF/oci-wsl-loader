@@ -40,7 +40,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	asRoot := fs.Bool("root", true, "run systemd-nspawn as the guest root user (set --root=false for a login shell)")
 	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
 	bootFlag := fs.Bool("boot", false, "run the guest via systemd-nspawn --boot (systemd as PID 1). Default: run the adapter-computed guest init directly (works for systemd and busybox).")
-	network := fs.Bool("network", false, "give the guest a private network namespace (--private-network)")
+	network := fs.String("network", "host", "network mode: host (shared WSL eth0, default) | veth (--network-veth) | none (--private-network)")
 	acceptDefaults := fs.Bool("accept-defaults", false, "apply first-boot defaults without asking")
 	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
 		return 1
@@ -75,10 +75,19 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	// Multiple WSL distros share the same kernel, so several images may boot in
+	// parallel (independent nspawn namespaces). The overlay/squashfs mounts must
+	// therefore be unique per image: give each boot its own NewRoot, RunDir and
+	// SwitchFile (named after the image), instead of the global /newroot and
+	// /run/omloader defaults. Without this, two parallel boots collide on the
+	// fixed mount points (the second fails with "/newroot is currently busy").
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
 		Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
 		DryRun: *dry, NoKexec: true, Ephemeral: *eph, RO: *ro, NoInject: true,
-		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw}
+		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw,
+		NewRoot:    filepath.Join("/newroot", *image),
+		RunDir:     filepath.Join("/run/omloader", *image),
+		SwitchFile: filepath.Join("/run", "omloader-switch-"+*image)}
 	plan, err := boot.BuildPlan(o, res, dir)
 	if err != nil {
 		return fail(err)
@@ -123,7 +132,9 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 			runMountOut("umount", "-lf", c)
 		}
 		runMountOut("umount", "-lf", root)
-		runMountOut("umount", "-lf", filepath.Join("/run", "omloader", "base"))
+		// The squashfs base was mounted at RunDir/base, which is unique per image
+		// (so parallel boots each tear down only their own mounts).
+		runMountOut("umount", "-lf", filepath.Join(o.RunDir, "base"))
 		// The guest has shut down and returned to the host, so this image is no
 		// longer running: allow snapshot/revert again.
 		_ = (&snapmgr.Store{Root: *sr, Image: *image}).ClearInUse()
@@ -133,7 +144,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 
 // launchNspawn runs systemd-nspawn into the mounted overlay rootfs. It returns
 // the exit code of the nspawn process (0 = guest exited cleanly).
-func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot, network bool, spec *boot.SwitchSpec) int {
+func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot bool, netMode string, spec *boot.SwitchSpec) int {
 	args := []string{"--directory", spec.NewRoot}
 	if bootFlag {
 		args = append(args, "--boot")
@@ -141,8 +152,12 @@ func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot, netwo
 	if !asRoot {
 		args = append(args, "-U", "--user", "0")
 	}
-	if network {
+	switch netMode {
+	case "none":
 		args = append(args, "--private-network")
+	case "veth":
+		args = append(args, "--network-veth")
+	default: // host: shared WSL network stack (eth0) — the default and the WSL-native shape
 	}
 	// Tell the guest we are not the "real" WSL first distro, so WSL-specific
 	// traces (interop mounts, WSL_DISTRO_NAME autoconfig) are not assumed.
