@@ -27,6 +27,7 @@
 - **在线拉取**：simplestreams 拉取真实发行版镜像，sha256 校验，无需 root。
 - **WSL 官方发行版也能用**：把 `wsl --export` 出来的 Ubuntu / Debian rootfs 清洗后导入成同一个快照模型。
 - **管理 TUI**：列表、快照树、确认对话框，WSL 里 boot 自动走 nspawn，guest 退出后回到 TUI。
+- **多镜像并行**：overlay/squashfs 挂载点按镜像隔离，多个不同镜像可同时 boot（`boot-wsl --network=host|veth|none` 选网络模式）。
 
 ---
 
