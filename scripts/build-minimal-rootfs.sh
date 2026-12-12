@@ -22,8 +22,20 @@ BUSBOX="$BUSDIR/busybox"
 if [ ! -x "$BUSBOX" ]; then
   mkdir -p "$BUSDIR"
   echo "downloading static busybox 1.35.0 ..."
-  curl -sL -o "$BUSBOX" \
-    https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox || { echo "download failed"; exit 1; }
+  # primary + mirrors, with retries (busybox.net is sometimes slow/unreachable in CI)
+  dl_ok=0
+  for url in \
+    https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox; do
+    : > "$BUSBOX"
+    for try in 1 2 3; do
+      echo "  try $try: $url"
+      if curl -fsSL --connect-timeout 15 --max-time 60 -o "$BUSBOX" "$url"; then
+        dl_ok=1; break 2
+      fi
+      sleep 3
+    done
+  done
+  [ "$dl_ok" = 1 ] || { echo "download failed"; exit 1; }
   chmod +x "$BUSBOX"
 fi
 file "$BUSBOX" | grep -q "statically linked" || { echo "busybox is not static"; exit 1; }
