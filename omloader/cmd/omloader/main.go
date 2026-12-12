@@ -84,6 +84,9 @@ func run(args []string, out, errw io.Writer) int {
 	if args[0] == "boot" {
 		return runBoot(args[1:], out, errw)
 	}
+	if args[0] == "boot-wsl" && len(args) > 1 && args[1] == "shell" {
+		return runBootWSLShell(args[2:], out, errw)
+	}
 	if args[0] == "boot-wsl" {
 		return runBootWSL(args[1:], out, errw)
 	}

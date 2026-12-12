@@ -121,6 +121,14 @@ type Service interface {
 	Settings() ([]string, error)
 }
 
+// LocalImporter is the optional capability to import a local archive (e.g. a
+// `wsl --export` rootfs tar) into a new image from the Pull screen.
+type LocalImporter interface {
+	// ImportLocal creates image `name` from the rootfs archive at `path`.
+	// The archive is a tar of a plain rootfs (kind "wsl"). Output streams to w.
+	ImportLocal(ctx context.Context, path, name string, w io.Writer) error
+}
+
 // BootRequest asks the caller to run `omloader boot` after the TUI has restored the terminal.
 type BootRequest struct {
 	Image, Snapshot string

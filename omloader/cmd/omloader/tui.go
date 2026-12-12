@@ -16,6 +16,7 @@ import (
 	"omloader/internal/baseinfo"
 	"omloader/internal/boot"
 	"omloader/internal/config"
+	"omloader/internal/imgimport"
 	"omloader/internal/kvm"
 	"omloader/internal/simplestreams"
 	"omloader/internal/snapmgr"
@@ -675,6 +676,22 @@ func (s *realSvc) PullDocker(ctx context.Context, source, image, name string, w 
 
 var _ tui.DockerPuller = (*realSvc)(nil)
 
+// ImportLocal implements tui.LocalImporter: import a `wsl --export` rootfs tar.
+func (s *realSvc) ImportLocal(ctx context.Context, path, name string, w io.Writer) error {
+	setOpCtx(ctx)
+	_, err := imgimport.Import(imgimport.Options{
+		Kind: "wsl", Path: path, Name: name, Out: s.imagesRoot,
+		Runner: &boot.ExecRunner{}, Warn: w,
+	})
+	if err != nil {
+		if ctx.Err() != nil {
+			return fmt.Errorf("cancelled")
+		}
+		return err
+	}
+	return nil
+}
+
 func (s *realSvc) PullBytes() int64 {
 	c, err := s.cfg()
 	if err != nil {
@@ -819,3 +836,4 @@ func (s *realSvc) Settings() ([]string, error) {
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
 var _ tui.Service = (*realSvc)(nil)
+var _ tui.LocalImporter = (*realSvc)(nil)

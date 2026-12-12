@@ -31,6 +31,7 @@ type Strings struct {
 	CatalogTitle, FilterTitle, FieldSearch, FilterHelp, MatchCount                                                  string
 	PullTitle, PullConfirm, PullName, PullProgress, NoSources                                                       string
 	PullOffline, NoCatalog                                                                                          string
+	ImportTitle, ImportLocalPath, ImportLocalName, ImportLocalHelp, ImportConfirm                                   string
 	StoreTitle, StoreNone, StoreCreate, StoreGrow, StoreSize                                                        string
 	StorePath, StoreWizard, StoreGuard, StoreGuardOK                                                                string
 	StoreGuardLow, StoreDirty, StoreClean                                                                           string
@@ -122,6 +123,8 @@ func English() Strings {
 		CatalogTitle: "Catalog", FilterTitle: "Filter", FieldSearch: "Search", FilterHelp: "Keywords, all must match os/release/variant/arch/type (e.g. arch vm). Empty = all.", MatchCount: "%d of %d image(s) match",
 		PullTitle: "Pull image", PullConfirm: "Download and import this image?", PullName: "Image name", PullProgress: "downloaded", NoSources: "No sources configured.",
 		PullOffline: "Online access is disabled by policy or offline mode; only cached images can be used.", NoCatalog: "No catalog loaded. Press Enter on a source.",
+		ImportTitle: "Import local rootfs", ImportLocalPath: "Path to archive", ImportLocalName: "Image name", ImportLocalHelp: "Import a local rootfs tar (e.g. wsl --export of a distro) as a new image. Path and name are required.",
+		ImportConfirm: "Import this archive as a new image?",
 
 		StoreTitle: "Storage", StoreNone: "no store file configured/found", StoreCreate: "create", StoreGrow: "grow", StoreSize: "Size (e.g. 20G)",
 		StorePath: "Store file path", StoreWizard: "Store file wizard", StoreGuard: "Space guard", StoreGuardOK: "ok", StoreGuardLow: "BELOW min_free_percent: create/boot are refused",

@@ -119,6 +119,8 @@ func (m *Model) pullKey(k Key, act string) {
 		}
 	case k.Rune == 'r':
 		m.loadSources()
+	case k.Rune == 'i':
+		m.importLocal()
 	}
 }
 
@@ -226,6 +228,37 @@ func (m *Model) pullForm(it CatalogItem) {
 			op.Bytes, op.Total = m.Svc.PullBytes, it.Size
 		})
 	})
+}
+
+// importLocal imports a local `wsl --export` rootfs tar into a new image.
+func (m *Model) importLocal() {
+	imp, ok := m.Svc.(LocalImporter)
+	if !ok {
+		m.message(L.Info, false, L.NoCatalog) // reuse: import not available
+		return
+	}
+	m.form(L.ImportTitle, []string{L.ImportLocalHelp},
+		[]string{L.ImportLocalPath, L.ImportLocalName}, []string{"", ""},
+		func(v []string) {
+			path, name := strings.TrimSpace(v[0]), strings.TrimSpace(v[1])
+			if path == "" || name == "" {
+				m.message(L.Warning, true, L.ImportLocalHelp)
+				return
+			}
+			m.confirm(L.ImportTitle, false, []string{L.ImportConfirm},
+				func() {
+					m.startOp("import "+name, func(ctx context.Context, w io.Writer) error {
+						return imp.ImportLocal(ctx, path, name, w)
+					}, func(err error) {
+						m.RefreshImages()
+						if err != nil {
+							m.message(L.Error, true, err.Error())
+						} else {
+							m.sayf("imported %s", name)
+						}
+					})
+				})
+		})
 }
 
 // ---- storage ----

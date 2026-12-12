@@ -1,0 +1,189 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// runBootWSLShell implements `omloader boot-wsl shell [--image NAME] [--index N]`.
+//
+// It gives a WSL-terminal-style interactive shell into a guest. If the guest is
+// already booted (an nspawn machine registered with systemd-machined, or its
+// overlay rootfs still mounted), it attaches to that running instance via nsenter
+// (entering the guest's PID/mount/UTS/IPC namespaces) without re-booting. If it
+// is not running, it falls through to a normal `boot-wsl` boot, which keeps the
+// interactive session attached. This is the "both" behaviour: attach if running,
+// boot-and-hold if not.
+func runBootWSLShell(args []string, out, errw io.Writer) int {
+	fail := func(err error) int { fmt.Fprintln(errw, "error:", err); return 1 }
+	fs := flag.NewFlagSet("boot-wsl shell", flag.ContinueOnError)
+	fs.SetOutput(errw)
+	image := fs.String("image", "", "image name")
+	cfg := fs.String("c", "", "global omloader.yaml")
+	ir := fs.String("images-root", "", "images root (default storage.images.path)")
+	sr := fs.String("snap-root", "", "snapshots root (default storage.snapshots.path)")
+	dataRoot := fs.String("data-root", "", "data volumes root")
+	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
+	index := fs.Int("index", 0, "instance index for parallel boots of the same image (matches boot-wsl --index)")
+	shell := fs.String("shell", "", "shell to run in the guest (default /bin/bash, falls back to /bin/sh)")
+	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
+		return 1
+	}
+	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
+		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+	}
+
+	inst := ""
+	if *index > 0 {
+		inst = fmt.Sprintf("-%d", *index)
+	}
+	machine := *image + inst
+	rootfs := filepath.Join("/newroot", *image+inst)
+
+	if running, pid := findRunningGuest(machine, rootfs); running {
+		sh := *shell
+		if sh == "" {
+			sh = "/bin/bash"
+			if _, err := os.Stat(filepath.Join(rootfs, sh)); err != nil {
+				sh = "/bin/sh"
+			}
+		}
+		// nsenter enters the guest's namespaces: PID (so we see its processes and
+		// /proc is the guest's), mount (so / is the guest root and the shell binary
+		// resolves there), UTS (hostname) and IPC. This works for both busybox and
+		// systemd guests, unlike `machinectl shell` which needs a container D-Bus.
+		cmd := exec.Command("nsenter",
+			"--target", pid,
+			"--mount", "--uts", "--ipc", "--pid",
+			"--", sh)
+		cmd.Stdin = os.Stdin
+		cmd.Stdout = out
+		cmd.Stderr = errw
+		if *nspawn == "echo" {
+			fmt.Fprintf(out, "nsenter --target=%s --mount --uts --ipc --pid -- %s\n", pid, sh)
+			return 0
+		}
+		fmt.Fprintf(out, "omloader: attaching shell to running instance %s (nsenter pid %s)\n", machine, pid)
+		if err := cmd.Run(); err != nil {
+			if ee, ok := err.(*exec.ExitError); ok {
+				return ee.ExitCode()
+			}
+			return fail(err)
+		}
+		return 0
+	}
+
+	// Not running: boot it and hold an interactive session (the normal boot-wsl
+	// path keeps stdio attached to the guest init), then report how to re-attach
+	// on a later terminal.
+	fmt.Fprintf(out, "omloader: instance %s is not booted; booting it now\n", machine)
+	bootArgs := append([]string{"--image", *image}, shellBootArgs(*cfg, *ir, *sr, *dataRoot, *index)...)
+	if rc := runBootWSL(bootArgs, out, errw); rc != 0 {
+		return rc
+	}
+	fmt.Fprintf(out, "omloader: guest exited. Re-attach anytime with: omloader boot-wsl shell --image %s%s\n",
+		*image, map[bool]string{true: fmt.Sprintf(" --index %d", *index), false: ""}[*index > 0])
+	return 0
+}
+
+// shellBootArgs are the flags passed to the normal boot path when the shell
+// command falls through to booting a not-running guest.
+func shellBootArgs(cfg, ir, sr, dataRoot string, index int) []string {
+	a := []string{}
+	if cfg != "" {
+		a = append(a, "-c", cfg)
+	}
+	if ir != "" {
+		a = append(a, "--images-root", ir)
+	}
+	if sr != "" {
+		a = append(a, "--snap-root", sr)
+	}
+	if dataRoot != "" {
+		a = append(a, "--data-root", dataRoot)
+	}
+	if index > 0 {
+		a = append(a, "--index", fmt.Sprint(index))
+	}
+	return a
+}
+
+// findRunningGuest reports whether the guest named `machine` is currently running,
+// and the PID of its init (the nspawn machine leader). It prefers the
+// systemd-machined registration (which nspawn creates automatically on this WSL
+// host, whose systemd runs with machined active); it falls back to checking that
+// the overlay rootfs is still mounted.
+func findRunningGuest(machine, rootfs string) (running bool, pid string) {
+	// Prefer machined: the guest is registered automatically by systemd-nspawn.
+	if b, err := exec.Command("machinectl", "show", machine, "-p", "Leader").Output(); err == nil {
+		v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(string(b)), "Leader="))
+		if v != "" && v != "/" {
+			if _, serr := os.Stat(filepath.Join("/proc", v)); serr == nil {
+				return true, v
+			}
+		}
+	}
+	// Fallback: the overlay rootfs is mounted -> the guest booted and is running.
+	if b, err := os.ReadFile("/proc/mounts"); err == nil {
+		mounted := false
+		for _, line := range strings.Split(string(b), "\n") {
+			if strings.Contains(line, rootfs) && strings.HasPrefix(line, "overlay ") {
+				mounted = true
+				break
+			}
+		}
+		if mounted {
+			// Find the guest init PID: it is the process whose /proc/<pid>/root
+			// is the nspawn machine's root (the rootfs mount), i.e. the first
+			// PID whose mount namespace holds this rootfs. We pick the process
+			// whose /root resolves to the machine root and is not our own shell.
+			return true, guestPID(rootfs)
+		}
+	}
+	return false, ""
+}
+
+// guestPID finds the PID of a running guest whose rootfs is mounted at rootfs,
+// by scanning /proc for a process whose root directory is that mount. This is
+// the fallback when systemd-machined is not available to report the Leader.
+func guestPID(rootfs string) string {
+	want, err := filepath.EvalSymlinks(rootfs)
+	if err != nil {
+		want = rootfs
+	}
+	procs, err := os.ReadDir("/proc")
+	if err != nil {
+		return ""
+	}
+	for _, p := range procs {
+		pid := p.Name()
+		if pid == "self" || pid == "thread-self" || !isAllDigits(pid) {
+			continue
+		}
+		root, err := os.Readlink(filepath.Join("/proc", pid, "root"))
+		if err != nil {
+			continue
+		}
+		if root == want || strings.HasPrefix(root, want) {
+			return pid
+		}
+	}
+	return ""
+}
+
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
