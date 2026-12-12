@@ -42,6 +42,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	bootFlag := fs.Bool("boot", false, "run the guest via systemd-nspawn --boot (systemd as PID 1). Default: run the adapter-computed guest init directly (works for systemd and busybox).")
 	network := fs.String("network", "host", "network mode: host (shared WSL eth0, default) | veth (--network-veth) | none (--private-network)")
 	acceptDefaults := fs.Bool("accept-defaults", false, "apply first-boot defaults without asking")
+	index := fs.Int("index", 0, "instance index for parallel boots of the same image; mount points become <image>-<index> (0 = single instance, compatible with Phase 1)")
 	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
 		return 1
 	}
@@ -77,17 +78,21 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	}
 	// Multiple WSL distros share the same kernel, so several images may boot in
 	// parallel (independent nspawn namespaces). The overlay/squashfs mounts must
-	// therefore be unique per image: give each boot its own NewRoot, RunDir and
-	// SwitchFile (named after the image), instead of the global /newroot and
-	// /run/omloader defaults. Without this, two parallel boots collide on the
-	// fixed mount points (the second fails with "/newroot is currently busy").
+	// therefore be unique: give each boot its own NewRoot, RunDir and SwitchFile,
+	// named after the image and (for parallel instances of the same image) the
+	// --index. Without this, two parallel boots collide on the fixed mount points
+	// (the second fails with "/newroot is currently busy").
+	inst := ""
+	if *index > 0 {
+		inst = fmt.Sprintf("-%d", *index)
+	}
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
 		Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
 		DryRun: *dry, NoKexec: true, Ephemeral: *eph, RO: *ro, NoInject: true,
 		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw,
-		NewRoot:    filepath.Join("/newroot", *image),
-		RunDir:     filepath.Join("/run/omloader", *image),
-		SwitchFile: filepath.Join("/run", "omloader-switch-"+*image)}
+		NewRoot:    filepath.Join("/newroot", *image+inst),
+		RunDir:     filepath.Join("/run/omloader", *image+inst),
+		SwitchFile: filepath.Join("/run", "omloader-switch-"+*image+inst)}
 	plan, err := boot.BuildPlan(o, res, dir)
 	if err != nil {
 		return fail(err)

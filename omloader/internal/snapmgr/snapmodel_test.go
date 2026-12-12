@@ -416,6 +416,46 @@ func TestInUseLock(t *testing.T) {
 	}
 }
 
+// TestParallelInUseLock verifies the refcounted lock used for parallel boots of
+// the same image: N live guests keep the image locked until the last one exits.
+func TestParallelInUseLock(t *testing.T) {
+	s := newModelStore(t, ModeOverlay)
+	boot(t, s, "")
+	// instance 1 starts -> count 1
+	if err := s.MarkInUse("n1"); err != nil {
+		t.Fatal(err)
+	}
+	// instance 2 starts -> count 2
+	if err := s.MarkInUse("n1"); err != nil {
+		t.Fatal(err)
+	}
+	if busy, why := s.InUse(); !busy || !strings.Contains(why, "2") {
+		t.Fatalf("expected 2 live guests marked in use, got %v %q", busy, why)
+	}
+	// snapshot management must be refused while 2 guests are running
+	if err := s.Create("S", "", nil); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("create must refuse while 2 guests are in use: %v", err)
+	}
+	// instance 1 exits -> still locked by instance 2
+	if err := s.ClearInUse(); err != nil {
+		t.Fatal(err)
+	}
+	if busy, why := s.InUse(); !busy || !strings.Contains(why, "1") {
+		t.Fatalf("expected 1 live guest after one exit, got %v %q", busy, why)
+	}
+	// instance 2 exits -> unlocked
+	if err := s.ClearInUse(); err != nil {
+		t.Fatal(err)
+	}
+	if busy, _ := s.InUse(); busy {
+		t.Fatal("still in use after all guests exited")
+	}
+	// snapshot management works again
+	if err := s.Create("S", "", nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestVerifyV2(t *testing.T) {
 	s := newModelStore(t, ModeDM)
 	boot(t, s, "")
