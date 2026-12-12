@@ -45,6 +45,50 @@ wsl -d oci-wsl-loader
 
 ---
 
+## 并行运行多个系统
+
+WSL 是共享内核，所以**多个系统可以同时跑**，各自有独立的挂载点与命名空间。`boot-wsl` 用「镜像名 + 实例编号」区分每一个运行中的系统。
+
+### 跑两个不同的系统（不同镜像）
+
+```bash
+sudo omloader.bin boot-wsl --image alpine --images-root ./images --snap-root ./snapshots --accept-defaults &
+sudo omloader.bin boot-wsl --image ubuntu-wsl --images-root ./images --snap-root ./snapshots --accept-defaults &
+```
+
+两个不同镜像自动用不同的挂载点（`/newroot/alpine`、`/newroot/ubuntu-wsl`），互不干扰。
+
+### 跑同一个系统的多个实例（同一镜像，如两个 Ubuntu）
+
+```bash
+# 实例 1
+sudo omloader.bin boot-wsl --image ubuntu-wsl --index 1 --ephemeral \
+    --images-root ./images --snap-root ./snapshots --accept-defaults
+# 实例 2（另开一个终端）
+sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --ephemeral \
+    --images-root ./images --snap-root ./snapshots --accept-defaults
+```
+
+- **`--index N`**：给实例唯一编号，挂载点变成 `/newroot/ubuntu-wsl-1`、`/newroot/ubuntu-wsl-2` 等，互不冲突。
+- **`--ephemeral`**：同一镜像的多个实例**必须**加 `--ephemeral`，否则它们共用同一个快照写层（COW upper），两个写者会损坏数据。`--ephemeral` 让每个实例跑在独立的临时写层上，退出即丢弃。
+
+### 网络
+
+```bash
+--network=host    # 默认：共享 WSL 的 eth0（与宿主、其他系统同网段，直接互通）
+--network=veth    # 每实例独立 veth 网卡（需要容器内 networkd 配 IP）
+--network=none    # 完全隔离，无网络（只有 lo）
+```
+
+> host 模式最贴近 WSL"共享内核一起用"的定位：多个系统与宿主同网段、互相可直接访问（例如实例间走 IP 直连）。注意 host 模式共享网络栈，两个实例监听同一端口会冲突——需要的话用不同端口。
+
+### 并发限制
+
+- **loop 设备**：WSL 宿主一般 8 个（`/dev/loop0-7`），每个运行的系统占 1 个挂只读 base。超出会报 `no loop devices`，需逐个退出释放。
+- **快照**：快照管理（pull/snapshot/revert）在系统**全部退出后**才能做；有实例在跑时会被引用计数锁拒绝。
+
+---
+
 ## 优势
 
 - **零安装零依赖**：最小发行版自足，内置静态引擎 + systemd-nspawn，开箱即用。
