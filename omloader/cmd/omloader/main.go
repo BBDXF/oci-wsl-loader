@@ -30,6 +30,7 @@ const usage = `usage:
             (WSL2: mount the read-only base + overlayfs COW via systemd-nspawn on the shared WSL kernel)
   omloader boot-wsl shell --image NAME [--index N]   (shell into a running guest, or boot it; like 'wsl -d')
   omloader boot-wsl list                              (list running guests)
+  omloader shell <image> [--index N]                 (one-shot shell into a guest; same as 'boot-wsl shell'; alias 's')
   omloader doctor                                     (WSL boot host health check)
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
   omloader guest-assemble --plan /omloader/plan.json   (runs inside the guest initramfs)
@@ -92,6 +93,12 @@ func run(args []string, out, errw io.Writer) int {
 	}
 	if args[0] == "boot-wsl" && len(args) > 1 && args[1] == "list" {
 		return runBootWSLList(out, errw)
+	}
+	// `omloader shell <image> [--index N]` (alias `s`) is the WSL-terminal-style
+	// one-shot entry into a guest shell: attach to the running instance, or boot
+	// it and hold the interactive session (same path as `boot-wsl shell`).
+	if args[0] == "shell" || args[0] == "s" {
+		return runBootWSLShell(args[1:], out, errw)
 	}
 	if args[0] == "doctor" {
 		return runDoctor(args[1:], out, errw)

@@ -66,11 +66,17 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
 	index := fs.Int("index", 0, "instance index for parallel boots of the same image (matches boot-wsl --index)")
 	shell := fs.String("shell", "", "shell to run in the guest (default /bin/bash, falls back to /bin/sh)")
-	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
+	pos, err := parse(fs, args)
+	if err != nil || len(pos) > 1 {
 		return 1
 	}
+	// The image may be given positionally (`omloader shell ubuntu`) or via --image,
+	// mirroring the `wsl -d <distro>` shape. The positional form wins.
+	if len(pos) == 1 {
+		*image = pos[0]
+	}
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
-		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+		return fail(fmt.Errorf("--image NAME (or a positional image name) required (no path separators)"))
 	}
 
 	// Resolve images-root (needed for the image-dir preflight) and check the host
