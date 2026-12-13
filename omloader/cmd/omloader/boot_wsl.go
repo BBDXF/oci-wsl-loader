@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"omloader/internal/boot"
 	"omloader/internal/config"
@@ -87,6 +88,27 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	// named after the image and (for parallel instances of the same image) the
 	// --index. Without this, two parallel boots collide on the fixed mount points
 	// (the second fails with "/newroot is currently busy").
+	//
+	// Instance allocation: slot 0 is the default and the TUI's "boot this
+	// image" entry, but a running container still holds /newroot/<image>
+	// mounted and nspawn's directory lock on it — .#<image>.lck, the flock
+	// nspawn's image_path_lock takes (a colliding second boot otherwise dies
+	// with "Directory tree ... is currently busy" after stacking a second
+	// overlay on the live one). So the default index means "first free slot":
+	// advance past busy instances. An explicit --index N is exact; a busy one
+	// fails with a clear message.
+	if instanceBusy(instanceRoot(*image, *index)) {
+		if *index == 0 {
+			n := 1
+			for instanceBusy(instanceRoot(*image, n)) {
+				n++
+			}
+			fmt.Fprintf(errw, "note: %s instance 0 is already running; booting parallel instance %d (%s)\n", *image, n, instanceRoot(*image, n))
+			*index = n
+		} else {
+			return fail(fmt.Errorf("instance %d of %s is already running (%s is busy); pass a free --index N", *index, *image, instanceRoot(*image, *index)))
+		}
+	}
 	inst := ""
 	if *index > 0 {
 		inst = fmt.Sprintf("-%d", *index)
@@ -152,10 +174,128 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 		// (so parallel boots each tear down only their own mounts).
 		runMountOut("umount", "-lf", filepath.Join(o.RunDir, "base"))
 		// The guest has shut down and returned to the host, so this image is no
-		// longer running: allow snapshot/revert again.
-		_ = (&snapmgr.Store{Root: *sr, Image: *image}).ClearInUse()
+		// longer running: allow snapshot/revert again. The store key must match
+		// MarkInUse's (ExecuteOverlay keys it SnapKey(image, index)): clearing
+		// the bare image key would decrement instance 0's refcount when a
+		// parallel instance boots and exits.
+		_ = (&snapmgr.Store{Root: *sr, Image: boot.SnapKey(*image, *index)}).ClearInUse()
+		// Best effort: drop this instance's cgroup subtree (payload +
+		// supervisor + the instance cgroup itself; the wrapper moved the
+		// nspawn parent in and it vacated to supervisor, so nothing of ours
+		// holds processes). Leftover unit cgroups from the guest are purged
+		// tree-wise; ones that refuse just linger until the next WSL restart.
+		rmdirCgroupTree("/sys/fs/cgroup/omloader-" + filepath.Base(spec.NewRoot))
 	}()
 	return launchNspawn(out, errw, *nspawn, *bootFlag, *asRoot, *network, spec)
+}
+
+// instanceRoot is the rootfs mount point of an instance slot: /newroot/<image>
+// for slot 0, /newroot/<image>-N for slot N>0 (mirrors boot.Options.NewRoot).
+func instanceRoot(image string, index int) string {
+	if index > 0 {
+		return filepath.Join("/newroot", fmt.Sprintf("%s-%d", image, index))
+	}
+	return filepath.Join("/newroot", image)
+}
+
+// instanceBusy reports whether an instance slot is taken: either a live guest
+// still has its rootfs mounted (the overlay stack), or nspawn's directory lock
+// on it is held. The lock probe mirrors nspawn's own image_path_lock — it
+// flocks .#<name>.lck beside the directory LOCK_EX|LOCK_NB and reads EBUSY as
+// busy. The probe opens the lock file without creating it, so a free slot
+// leaves no trace.
+func instanceBusy(newRoot string) bool {
+	if mountPointBusy(newRoot) {
+		return true
+	}
+	lock := filepath.Join(filepath.Dir(newRoot), ".#"+filepath.Base(newRoot)+".lck")
+	f, err := os.OpenFile(lock, os.O_RDONLY, 0)
+	if err != nil {
+		return false // no lock file: this slot never booted (or was cleaned up)
+	}
+	defer f.Close()
+	return syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil
+}
+
+// mountPointBusy reports whether mountPoint is a current mount point (exact
+// match on the mount table's mount-point column — a substring test would
+// confuse parallel instances, /newroot/img-1 containing /newroot/img).
+func mountPointBusy(mountPoint string) bool {
+	b, err := os.ReadFile("/proc/mounts")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 2 && f[1] == mountPoint {
+			return true
+		}
+	}
+	return false
+}
+
+// enterInstanceCgroup prepares the per-instance cgroup /sys/fs/cgroup/omloader-
+// <machine> and returns its path ("" = no cgroup2 hierarchy, nothing to do).
+// It must stay process-free: launchNspawn's sh wrapper moves the nspawn parent
+// into it, create_subcgroup then derives <cg>/payload and <cg>/supervisor and
+// re-enables controllers afterwards — which a process in the cgroup would
+// block (no-internal-process rule, EBUSY both directions). A leftover
+// directory from a crashed boot may still carry enabled subtree controllers;
+// disable them best effort so the wrapper's move cannot hit EBUSY.
+func enterInstanceCgroup(machine string) (string, error) {
+	const cgRoot = "/sys/fs/cgroup"
+	if _, err := os.Stat(cgRoot + "/cgroup.controllers"); err != nil {
+		return "", nil // no cgroup2 unified hierarchy: nothing to do
+	}
+	dir := cgRoot + "/omloader-" + machine
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", err
+	}
+	// Residue from a previous boot of this instance: the guest's systemd
+	// leaves <cg>/payload/init.scope (and its unit cgroups) behind, with
+	// controllers enabled in the subtree. A payload directory whose
+	// subtree_control is populated would make nspawn's create_subcgroup
+	// attach EBUSY (no-internal-process), so purge the whole tree first,
+	// then disable whatever is left enabled in the instance cgroup itself
+	// (nspawn's cg_enable populates it on every boot).
+	rmdirCgroupTree(dir + "/payload")
+	rmdirCgroupTree(dir + "/supervisor")
+	disableCgroupSubtree(dir)
+	return dir, nil
+}
+
+// disableCgroupSubtree disables all controllers enabled in dir's
+// subtree_control (best effort).
+func disableCgroupSubtree(dir string) {
+	b, err := os.ReadFile(dir + "/cgroup.subtree_control")
+	if err != nil {
+		return
+	}
+	var dis []string
+	for _, c := range strings.Fields(string(b)) {
+		dis = append(dis, "-"+c)
+	}
+	if len(dis) > 0 {
+		os.WriteFile(dir+"/cgroup.subtree_control", []byte(strings.Join(dis, " ")), 0o644)
+	}
+}
+
+// rmdirCgroupTree removes a cgroup subtree best effort: recurse into children
+// first (deepest first), disable each level's subtree controllers on the way
+// out, then rmdir the directory. Missing directories and cgroups that still
+// hold processes (a crashed boot whose guest never exited) are left alone.
+func rmdirCgroupTree(dir string) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range ents {
+		if e.IsDir() {
+			rmdirCgroupTree(filepath.Join(dir, e.Name()))
+		}
+	}
+	disableCgroupSubtree(dir)
+	_ = syscall.Rmdir(dir)
 }
 
 // launchNspawn runs systemd-nspawn into the mounted overlay rootfs. It returns
@@ -184,8 +324,27 @@ func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot bool, 
 		args = append(args, "--network-veth")
 	default: // host: shared WSL network stack (eth0) — the default and the WSL-native shape
 	}
-	// Tell the guest we are not the "real" WSL first distro, so WSL-specific
-	// traces (interop mounts, WSL_DISTRO_NAME autoconfig) are not assumed.
+	// Per-instance cgroup: nspawn's create_subcgroup (nspawn-cgroup.c) derives
+	// the container's cgroup from the caller's own cgroup path —
+	// <caller>/payload plus <caller>/supervisor. Every boot on this distro
+	// runs from the root cgroup, so all concurrent --keep-unit nspawns resolve
+	// the same "/payload" and the second one dies with "Failed to create
+	// /payload subcgroup: Device or resource busy". No flag overrides the
+	// path (--property=/--slice= are inert under --keep-unit), so the caller's
+	// cgroup is the only lever: give each instance its own, and have the
+	// nspawn parent move itself into it (the sh wrapper below does so with
+	// $$). The instance cgroup itself stays process-free — cgroup v2's
+	// no-internal-process rule forbids a cgroup from holding processes AND
+	// delegating controllers to its children at once (both directions EBUSY)
+	// — so nspawn's own controller-enable step (create_subcgroup's final
+	// cg_enable, which runs after the parent has vacated to <cg>/supervisor)
+	// succeeds and payload gets the full controller set. The container child
+	// keeps the default cgroup namespace: its view was fixed at clone time
+	// (the instance cgroup), so the guest still sees a clean /payload.
+	cgDir, cgErr := enterInstanceCgroup(filepath.Base(spec.NewRoot))
+	if cgErr != nil {
+		fmt.Fprintf(errw, "warning: instance cgroup: %v (continuing without it)\n", cgErr)
+	}
 	env := append(os.Environ(), "OMLOADER=wsl", "WSL_BOOT=omloader")
 	args = append(args, "--")
 	args = append(args, spec.Init...)
@@ -193,12 +352,20 @@ func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot bool, 
 		fmt.Fprintf(out, "systemd-nspawn %s\n", strings.Join(args, " "))
 		return 0
 	}
-	cmd := exec.Command(nspawnBin, args...)
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = out
-	cmd.Stderr = errw
-	cmd.Env = env
-	if err := cmd.Run(); err != nil {
+	// The wrapper moves the nspawn parent (not this process) into the
+	// instance cgroup before exec. Best effort: a failed move just means
+	// this boot races the root /payload cgroup like before.
+	run := exec.Command(nspawnBin, args...)
+	if cgDir != "" {
+		run = exec.Command("/bin/sh", append([]string{"-c",
+			`echo $$ > ` + cgDir + `/cgroup.procs 2>/dev/null; exec "$0" "$@"`,
+			nspawnBin}, args...)...)
+	}
+	run.Stdin = os.Stdin
+	run.Stdout = out
+	run.Stderr = errw
+	run.Env = env
+	if err := run.Run(); err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
 			return ee.ExitCode()
 		}

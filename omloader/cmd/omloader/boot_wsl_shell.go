@@ -187,10 +187,13 @@ func findRunningGuest(machine, rootfs string) (running bool, pid string) {
 		}
 	}
 	// Fallback: the overlay rootfs is mounted -> the guest booted and is running.
+	// Exact mount-point match: a substring test would mistake a parallel
+	// instance (/newroot/img-1) for slot 0 (/newroot/img).
 	if b, err := os.ReadFile("/proc/mounts"); err == nil {
 		mounted := false
 		for _, line := range strings.Split(string(b), "\n") {
-			if strings.Contains(line, rootfs) && strings.HasPrefix(line, "overlay ") {
+			f := strings.Fields(line)
+			if len(f) >= 2 && f[0] == "overlay" && f[1] == rootfs {
 				mounted = true
 				break
 			}
@@ -227,7 +230,7 @@ func guestPID(rootfs string) string {
 		if err != nil {
 			continue
 		}
-		if root == want || strings.HasPrefix(root, want) {
+		if root == want || strings.HasPrefix(root, want+"/") {
 			return pid
 		}
 	}
