@@ -15,6 +15,14 @@ wsl --import oci-wsl-loader <安装目录> dist/minimal-rootfs.tar
 wsl -d oci-wsl-loader     # 登录直达 TUI
 ```
 
+## 目标与解决的问题
+
+给 WSL2 用户一个"**装进去就是 TUI 的发行版**"：
+
+- `wsl --import` 导入一个自足的发行版，登录后直接出现管理 TUI——在线拉镜像、建快照、启动、多实例并行，全在一个界面。
+- **不依赖 Docker daemon，不做端口映射**：把容器/rootfs 挂载成只读 base + COW 快照，用 nspawn 在共享 WSL 内核上启动 guest 自己的 init。guest 是一个完整可 boot 的系统。
+- 与 `wsl -d` 生态对齐：`omloader shell <镜像>`（别名 `s`）一条命令直达 guest shell。
+
 ## 核心能力
 
 - **独立系统启动**：容器/rootfs 挂成只读 base + overlayfs COW，nspawn 在共享 WSL 内核上启动 guest 自己的 init。
@@ -24,11 +32,31 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 - **Shell 直达**：`omloader shell <镜像>`（别名 `s`）一条命令进入 guest shell，像 `wsl -d`。
 - **管理 TUI**：列表 / 快照树 / 拉取 / 多实例附加，都在一个界面完成。
 
+## 存储与配置位置
+
+| 数据 | 默认位置（`storage.*`/`data.*`/`cache.*`） | 命令行覆盖 |
+|------|--------|-----------|
+| **镜像 rootfs** | `/omloader/images` | `--images-root DIR` |
+| **快照树**（含每实例 `<镜像>-N`） | `/snapshots` | `--snap-root DIR` |
+| **数据卷** | `/OMLOADER/data` | `--data-root DIR` |
+| **拉取缓存** | `/OMLOADER/cache` | `cache.path` |
+
+- 快照树按 `image[:"-"+index]` 组织：实例 N 的快照在 `<snap-root>/<镜像>-N/`，与镜像本体（index 0）分开。
+- **配置文件**：全局配置在 `omloader.yaml`，用 `-c <file>` 显式传入；未提供时用编译进引擎的内置默认（`configs/defaults.yaml`）合并 sources.yaml。
+- 每个 CLI 命令都接受 `--images-root`/`--snap-root`/`--data-root`/`-c` 覆盖默认值。
+
 ## 文档
 
 - **`USER_GUIDE.md`** — 完整使用指引与最佳实践：安装、TUI 全键位、CLI 命令、并行实例、网络、快照、诊断排障。**新用户从这里开始。**
 - `DESIGN.md` — 设计 / 决策 / MVP 范围
 - `FEASIBILITY.md` — 端到端可行性测试与已知缺口
+
+## 来源
+
+基于 [oci-metal-loader](https://github.com/BBDXF/oci-metal-loader) 引擎**复用 + WSL 适配**而来：
+
+- 引擎源码在 `omloader/`（保留原始名以与上游引用一致），负责"镜像加载 + 快照"模型。
+- 本项目只增加一层 **WSL 适配**：把裸机用的模型接到 WSL2——共享内核 + nspawn 启动、多实例并行、Shell 直达、网络模式。
 
 ## 限制
 

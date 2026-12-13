@@ -11,8 +11,9 @@
 6. [Shell 直达 guest](#shell-直达-guest)
 7. [快照与回滚](#快照与回滚)
 8. [导入本地 rootfs](#导入本地-rootfs)
-9. [诊断与排障](#诊断与排障)
-10. [最佳实践速查](#最佳实践速查)
+9. [存储与配置位置](#存储与配置位置)
+10. [诊断与排障](#诊断与排障)
+11. [最佳实践速查](#最佳实践速查)
 
 ---
 
@@ -183,6 +184,20 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 - **CLI**：`omloader import wsl ROOTFS.tar --name <镜像名> --out <images-root>`（走同一套清洗 + squashfs 流程）。
 
 这样 WSL 官方 Ubuntu / Debian 也能享受只读 base + COW 快照 + 并行实例。
+
+---
+
+## 存储与配置位置
+
+| 数据 | 默认位置 | 命令行覆盖 |
+|------|--------|-----------|
+| 镜像 rootfs | `/omloader/images` | `--images-root DIR` |
+| 快照树（含每实例 `<镜像>-N`） | `/snapshots` | `--snap-root DIR` |
+| 数据卷 | `/OMLOADER/data` | `--data-root DIR` |
+| 拉取缓存 | `/OMLOADER/cache` | `cache.path` |
+
+- 快照树按 `image[: "-"+index]` 组织：实例 N 的快照在 `<snap-root>/<镜像>-N/`，与镜像本体（index 0）分开。
+- 全局配置在 `omloader.yaml`，用 `-c <file>` 显式传入；未提供时用编译进引擎的内置默认（`configs/defaults.yaml`）。
 
 ---
 
