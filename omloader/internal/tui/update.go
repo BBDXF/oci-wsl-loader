@@ -236,7 +236,7 @@ func (m *Model) imagesKey(k Key, act string) {
 		}
 	case k.Rune == 'o' && k.Name == "" || k.Name == "right":
 		if len(m.images) > 0 {
-			m.OpenImage(m.images[m.isel].Name)
+			m.openImageOrInstances(m.images[m.isel].Name)
 		}
 	case k.Rune == 'e' && k.Name == "":
 		if len(m.images) > 0 {

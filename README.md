@@ -69,11 +69,9 @@ sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --ephemeral \
     --images-root ./images --snap-root ./snapshots --accept-defaults
 ```
 
-- **`--index N`**：给实例唯一编号，挂载点变成 `/newroot/ubuntu-wsl-1`、`/newroot/ubuntu-wsl-2` 等，互不冲突。
-- **`--ephemeral`**：同一镜像的多个实例**必须**加 `--ephemeral`，否则它们共用同一个快照写层（COW upper），两个写者会损坏数据。`--ephemeral` 让每个实例跑在独立的临时写层上，退出即丢弃。
-- **TUI 里也能多开 + 附加**：Images 列表选中镜像按 **Enter**，如果实例已在跑就**直接附加**进 shell；多个在跑会弹选择器让你选；选 **new instance** 会自动开下一个空闲编号的实例（`--index N --ephemeral`）。日常多开不用记命令行。
-
-**TUI 里也能开多实例 + 附加**：Images 列表选中镜像按 **Enter**，会像 `boot-wsl shell` 一样——实例在跑就**附加**进去（nsenter shell），多个实例在跑就弹选择器让你选，选 **new instance** 会自动开下一个空闲编号的实例（`--index N --ephemeral`）。所以日常多开可以直接在 TUI 里完成，不用记命令。
+- **`--index N`**：给实例唯一编号，挂载点变成 `/newroot/ubuntu-wsl-1`、`/newroot/ubuntu-wsl-2` 等，互不冲突。每个实例（index）还有自己独立的持久快照树 `<snapRoot>/<image>-N`，各自管理快照。
+- **`--ephemeral`**（可选）：加它则该实例退出时丢弃改动（默认不加则持久，改动保留）。多个并行实例各有独立快照写层，互不损坏。
+- **TUI 里也能多开 + 附加 + 管快照**：Images 列表选中镜像按 **Enter**，如果实例已在跑就**直接附加**进 shell；多个在跑会弹选择器让你选；选 **new instance** 会自动开下一个空闲编号的实例。按 **`o`**（或右箭头）打开该镜像的快照视图时，如果它有实例在跑会先弹选择器——选某个实例就能管理**那个实例**自己的快照树（`o` 也能选"base image"看镜像本体的）。日常多开、多实例快照都直接在 TUI 里完成，不用记命令行。
 
 ### 网络
 

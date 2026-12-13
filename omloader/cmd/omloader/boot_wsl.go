@@ -91,15 +91,14 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	if *index > 0 {
 		inst = fmt.Sprintf("-%d", *index)
 	}
-	// Parallel instances of the same image must isolate their COW write layer.
-	// --index is the explicit parallel-intent flag; without --ephemeral every
-	// instance shares the image's current write layer and two writers will
-	// corrupt it. Warn loudly instead of letting them damage the snapshot.
+	// Parallel instances of the same image each get their own snapshot tree
+	// (SnapKey: <image>-N), so a non-ephemeral --index N boot is COW-safe and
+	// durable. --ephemeral just discards this instance's changes on exit.
 	if *index > 0 && !*eph {
-		fmt.Fprintln(errw, "warning: --index N runs a parallel instance of the same image; add --ephemeral so it gets its own write layer, or the shared COW layer may be corrupted by concurrent writers")
+		fmt.Fprintln(errw, "note: --index N runs a parallel instance with its own snapshot tree (<image>-N); it is durable unless you add --ephemeral (discard changes on exit)")
 	}
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
-		Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
+		Image: *image, Index: *index, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
 		DryRun: *dry, NoKexec: true, Ephemeral: *eph, RO: *ro, NoInject: true,
 		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw,
 		NewRoot:    filepath.Join("/newroot", *image+inst),

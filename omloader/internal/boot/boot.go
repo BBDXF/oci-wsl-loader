@@ -17,9 +17,22 @@ import (
 	"omloader/internal/snapshot"
 )
 
+// SnapKey returns the snapshot-storage key for an image and parallel-instance
+// index. index 0 is the image itself (today's single-instance layout, unchanged);
+// index N is "<image>-N", giving each parallel instance its own durable COW
+// snapshot tree. All on-disk snapshot state (tree.json, layers, in-use lock, DM
+// names) derives from this key so instances never share or corrupt a write layer.
+func SnapKey(image string, index int) string {
+	if index <= 0 {
+		return image
+	}
+	return fmt.Sprintf("%s-%d", image, index)
+}
+
 // Options for Boot.
 type Options struct {
 	Image      string
+	Index      int    // parallel-instance index; 0 = single/canonical instance (SnapKey == Image)
 	Snapshot   string // "" (= boot.default_snapshot, normally current), current, base, or a snapshot label
 	Ephemeral  bool   // boot a throwaway child even for current
 	ImagesRoot string
@@ -97,6 +110,7 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 	if !devRe.MatchString(o.Image) {
 		return nil, fmt.Errorf("invalid image name %q", o.Image)
 	}
+	key := SnapKey(o.Image, o.Index) // per-instance snapshot key; == o.Image for index 0
 	if img.Type != "lxd-vm" && img.Type != "oci" && img.Type != "lxd-container" && img.Type != config.TypeKVMVM {
 		return nil, fmt.Errorf("boot supports types lxd-vm, oci, lxd-container; got %q", img.Type)
 	}
@@ -138,8 +152,8 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 		}
 		p.GrowSectors = GrowSectors(bst.Size(), want)
 	}
-	p.TreePath = filepath.Join(o.SnapRoot, o.Image, "tree.json")
-	st, err := snapmgr.Open(o.SnapRoot, o.Image, true)
+	p.TreePath = filepath.Join(o.SnapRoot, key, "tree.json")
+	st, err := snapmgr.Open(o.SnapRoot, key, true)
 	if err != nil {
 		return nil, err
 	}
@@ -215,9 +229,9 @@ func BuildPlan(o Options, res *config.Resolved, imageDir string) (*Plan, error) 
 			}
 			p.Layers = append(p.Layers, Layer{
 				Node:    n,
-				Dir:     filepath.Join(o.SnapRoot, o.Image, n),
-				CowFile: filepath.Join(o.SnapRoot, o.Image, p.Tree.Nodes[n].File),
-				DMName:  "oml-" + o.Image + "-" + n,
+				Dir:     filepath.Join(o.SnapRoot, key, n),
+				CowFile: filepath.Join(o.SnapRoot, key, p.Tree.Nodes[n].File),
+				DMName:  "oml-" + key + "-" + n,
 			})
 		}
 	}
@@ -302,7 +316,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 			return "", err
 		}
 	}
-	baseDM := "oml-" + o.Image + "-base"
+	baseDM := "oml-" + SnapKey(o.Image, o.Index) + "-base"
 	var layers []stackLayer
 	for _, l := range p.Layers {
 		if _, serr := os.Stat(l.CowFile); os.IsNotExist(serr) {
@@ -321,7 +335,7 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 	undoSq := func() {}
 	if p.BaseSquash {
 		var serr error
-		if baseDev, undoSq, serr = MountSquashBase(r, p.BaseFile, squashMountDir(o.Image), o.DryRun); serr != nil {
+		if baseDev, undoSq, serr = MountSquashBase(r, p.BaseFile, squashMountDir(SnapKey(o.Image, o.Index)), o.DryRun); serr != nil {
 			return "", serr
 		}
 		if !o.DryRun {
@@ -538,7 +552,7 @@ func (o Options) prepareGuest(r Runner, res *config.Resolved, p *Plan, mnt, kern
 	if err != nil {
 		return nil, nil, err
 	}
-	gp := &GuestPlan{Version: 1, Image: o.Image, Sectors: p.Sectors, GrowSectors: p.GrowSectors, BaseDM: "oml-" + o.Image + "-base", RootIndex: rootIdx, RootDev: rootDev}
+	gp := &GuestPlan{Version: 1, Image: o.Image, Sectors: p.Sectors, GrowSectors: p.GrowSectors, BaseDM: "oml-" + SnapKey(o.Image, o.Index) + "-base", RootIndex: rootIdx, RootDev: rootDev}
 	if gp.Base, err = tr.ref(p.BaseFile, false); err != nil {
 		return nil, nil, err
 	}
@@ -650,7 +664,7 @@ func (o Options) preflight(res *config.Resolved, p *Plan) error {
 	if o.DryRun {
 		return nil
 	}
-	st := &snapmgr.Store{Root: o.SnapRoot, Image: o.Image, Mode: res.Image.Snapshots.Mode, BaseSHA: res.Image.SHA256,
+	st := &snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Index), Mode: res.Image.Snapshots.Mode, BaseSHA: res.Image.SHA256,
 		Ret: res.Config.Snapshot.Retention, Tree: p.Tree, TreePath: p.TreePath, Statfs: o.SpaceFn}
 	if err := st.Guard(); err != nil {
 		return err

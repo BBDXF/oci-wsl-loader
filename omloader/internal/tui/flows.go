@@ -17,17 +17,7 @@ func (m *Model) bootNow(image, snapshot string, eph bool) {
 // instance (the `boot-wsl shell` semantic), or boot a fresh one. With several
 // running, the user picks one; a "new instance" entry always creates one.
 func (m *Model) bootOrAttach(image string) {
-	lis, ok := m.Svc.(InstanceLister)
-	var running []RunningInstance
-	if ok {
-		if ri, err := lis.RunningInstances(); err == nil {
-			for _, x := range ri {
-				if x.Image == image {
-					running = append(running, x)
-				}
-			}
-		}
-	}
+	running := m.runningOfImage(image)
 	switch len(running) {
 	case 0:
 		m.bootNow(image, "current", false) // fresh index-0 boot (current behavior)
@@ -48,6 +38,52 @@ func (m *Model) bootOrAttach(image string) {
 			}
 		})
 	}
+}
+
+// runningOfImage returns the running instances of `image` (empty if the service
+// does not expose running instances). Used by the attach and detail flows.
+func (m *Model) runningOfImage(image string) []RunningInstance {
+	lis, ok := m.Svc.(InstanceLister)
+	if !ok {
+		return nil
+	}
+	ri, err := lis.RunningInstances()
+	if err != nil {
+		return nil
+	}
+	var running []RunningInstance
+	for _, x := range ri {
+		if x.Image == image {
+			running = append(running, x)
+		}
+	}
+	return running
+}
+
+// openImageOrInstances is the Images-list detail action (`o`/right): show the
+// image's snapshot tree, or, when instances of it are running, let the user pick
+// which one's tree to manage. Each parallel instance (index N) has its own durable
+// snapshot tree keyed "<image>-N", so its detail view is the same screen over that key.
+func (m *Model) openImageOrInstances(image string) {
+	running := m.runningOfImage(image)
+	if len(running) == 0 {
+		m.OpenImage(image) // index 0 (single/canonical) — current behavior
+		return
+	}
+	items := make([]string, 0, len(running)+2)
+	items = append(items, "base image")
+	for _, x := range running {
+		items = append(items, fmt.Sprintf("instance #%d", x.Index))
+	}
+	items = append(items, L.Cancel)
+	m.menu("Snapshots of "+image, items, func(i int) {
+		if i == 0 {
+			m.OpenImage(image)
+		} else if i >= 1 && i <= len(running) {
+			m.OpenImage(fmt.Sprintf("%s-%d", image, running[i-1].Index)) // instance N's durable snapshot tree
+		}
+		// else: cancel — no-op
+	})
 }
 
 // newInstance boots a fresh parallel instance of the image at the next free
