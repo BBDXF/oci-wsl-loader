@@ -28,6 +28,9 @@ const usage = `usage:
   omloader boot-wsl --image NAME [--snapshot current|base|LABEL] [--ephemeral] [--ro] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--dry-run] [--root] [--network] [--boot]
             (WSL2: mount the read-only base + overlayfs COW via systemd-nspawn on the shared WSL kernel)
+  omloader boot-wsl shell --image NAME [--index N]   (shell into a running guest, or boot it; like 'wsl -d')
+  omloader boot-wsl list                              (list running guests)
+  omloader doctor                                     (WSL boot host health check)
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
   omloader guest-assemble --plan /omloader/plan.json   (runs inside the guest initramfs)
   omloader snapshot <op> ...   (run 'omloader snapshot' for the operations)

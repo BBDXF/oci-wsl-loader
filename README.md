@@ -105,6 +105,19 @@ TUI 的 Pull 界面除了在线拉镜像，还能导入本地 `wsl --export` 的
 - **loop 设备**：WSL 宿主一般 8 个（`/dev/loop0-7`），每个运行的系统占 1 个挂只读 base。超出会报 `no loop devices`，需逐个退出释放。
 - **快照**：快照管理（pull/snapshot/revert）在系统**全部退出后**才能做；有实例在跑时会被引用计数锁拒绝。
 
+### 诊断与排障
+
+启动或附加出问题时，先跑两个自检：
+
+```bash
+sudo omloader.bin doctor          # 一次检查宿主必备工具/ machined / loop 设备 / 镜像目录
+sudo omloader.bin boot-wsl list   # 列出当前在跑的 guest 及其实例号，方便 attach
+```
+
+- **`omloader doctor`**：报 `binary: systemd-nspawn` 等 OK/FAIL，loop 设备数量、systemd-machined 是否活跃、images root 是否可达——缺哪个会给出安装提示（如 `sudo pacman -S systemd-container`）。
+- **`boot-wsl shell`** 会在启动前预检宿主工具和镜像完整性，镜像缺失 `base.squashfs` 或二进制缺失时给出**明确的中文错误**，而不是深处的 mount 报错。
+- **同镜像多实例**：`boot-wsl --index N` 若忘了加 `--ephemeral`，会警告共享 COW 写层会被并发写坏。
+
 ---
 
 ## 优势
