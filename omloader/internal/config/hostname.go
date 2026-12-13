@@ -36,7 +36,8 @@ func SanitizeHostname(name string) string {
 
 // ResolveHostname returns the guest hostname for an image (all image types) and whether to leave the guest's own alone.
 // Order: image.yaml runtime.hostname (literal; "keep" = leave alone) > guest_defaults.hostname ("" / "image" = sanitised image name,
-// "keep", or a literal name).
+// "keep", or a literal name). The boot paths pass the instance key (SnapKey: image, or image-N for parallel instance N) as
+// `image`, so the template default scales per instance.
 func ResolveHostname(g GuestDefaults, rt Runtime, image string) (name string, keep bool) {
 	v := rt.Hostname
 	if v == "" {

@@ -36,7 +36,7 @@ type Config struct {
 // GuestInit are the prefilled values of the first-boot init dialog (the image's own settings win when it has them).
 type GuestInit struct {
 	Timezone string `yaml:"timezone" json:"timezone"` // IANA name, default Asia/Shanghai (UTC+8)
-	Hostname string `yaml:"hostname" json:"hostname"` // default "{image}" (the sanitised image name)
+	Hostname string `yaml:"hostname" json:"hostname"` // default "{image}" (the sanitised image name; parallel instance boots scale it to <image>-N)
 	Locale   string `yaml:"locale" json:"locale"`     // default en_US.UTF-8
 	Keymap   string `yaml:"keymap" json:"keymap"`     // default us
 	Init     string `yaml:"init" json:"init"`         // confirm (default) | accept-defaults | skip
@@ -367,6 +367,7 @@ type GuestDefaults struct {
 	RootPasswordHash string `yaml:"root_password_hash" json:"root_password_hash"`
 	Users            []User `yaml:"users" json:"users"`
 	// Hostname of the guest: "" or "image" = the image name sanitised to a DNS label, "keep" = do not touch the guest, else the literal name.
+	// The image-name default scales per parallel instance: instance N of <image> boots as <image>-N.
 	Hostname string `yaml:"hostname" json:"hostname"`
 	// HostDisks exposes the machine's own disks/partitions inside guests (default off).
 	HostDisks HostDisks `yaml:"host_disks" json:"host_disks"`

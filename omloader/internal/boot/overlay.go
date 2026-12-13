@@ -109,11 +109,17 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	o = o.def()
 	img := res.Image
 	rtc := config.EffectiveRuntime(res.Config.GuestDefaults, img.Runtime)
-	hostName, keepHost := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, o.Image)
+	// The hostname template default resolves against the instance key
+	// (SnapKey: the image name, or image-N for parallel instance N), not the
+	// bare image name: two boots of one image must be distinguishable from
+	// inside the guest (banner, prompt, `hostname`). Index 0 keys to the
+	// image name, so single-instance boots are unchanged.
+	hkey := SnapKey(o.Image, o.Index)
+	hostName, keepHost := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, hkey)
 	if o.Init != nil {
 		rtc = o.Init.ApplyRuntime(rtc)
 		if !o.Init.keep(FHostname) && o.Init.Hostname != "" {
-			hostName, keepHost = o.Init.Hostname, false
+			hostName, keepHost = scaleInitHostname(o.Init.Hostname, o.Image, o.Index), false
 		}
 	}
 	rtc.Hostname = hostName
@@ -227,6 +233,20 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	(&snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Index)}).MarkInUse(p.Target)
 	fmt.Fprintf(out, "OMLOADER: overlay root ready at %s (layers=%d), init=%s\n", o.NewRoot, len(p.Layers), strings.Join(spec.Init, " "))
 	return spec, nil
+}
+
+// scaleInitHostname maps a confirmed first-boot hostname onto the instance
+// key. init.json is stored once per image, so its prefilled hostname carries
+// the {image} template resolved to the image name; while that template
+// default is still in place it scales to the instance key (parallel instance
+// N boots as <image>-N). A literal the user typed that happens to equal the
+// sanitised image name is indistinguishable from the default and scales too;
+// anything else wins untouched.
+func scaleInitHostname(name, image string, index int) string {
+	if name == "" || index <= 0 || name != config.SanitizeHostname(image) {
+		return name
+	}
+	return config.SanitizeHostname(SnapKey(image, index))
 }
 
 // bindBusybox makes the loader's static busybox available in the guest without ever storing it in a snapshot layer: the binary

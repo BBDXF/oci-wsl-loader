@@ -50,7 +50,12 @@ func runDoctor(args []string, out, errw io.Writer) int {
 	// 2. systemd-machined must be up for attach/list.
 	if _, err := exec.LookPath("systemctl"); err == nil {
 		_, merr := exec.Command("systemctl", "is-active", "systemd-machined").Output()
-		report("systemd-machined", merr == nil, func() string { if merr != nil { return "start with: systemctl start systemd-machined" }; return "active (attach/list available)" }())
+		report("systemd-machined", merr == nil, func() string {
+			if merr != nil {
+				return "start with: systemctl start systemd-machined"
+			}
+			return "active (attach/list available)"
+		}())
 	} else {
 		report("systemd-machined", false, "systemctl not found; attach/list may not work without systemd")
 	}
@@ -78,7 +83,12 @@ func runDoctor(args []string, out, errw io.Writer) int {
 	}
 	if images != "" {
 		fi, err := os.Stat(images)
-		report("images root", err == nil && fi.IsDir(), func() string { if err != nil { return images + ": " + err.Error() }; return images }())
+		report("images root", err == nil && fi.IsDir(), func() string {
+			if err != nil {
+				return images + ": " + err.Error()
+			}
+			return images
+		}())
 	} else {
 		report("images root", false, "unknown (no config / --images-root)")
 	}

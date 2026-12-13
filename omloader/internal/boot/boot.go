@@ -492,12 +492,13 @@ func Execute(o Options, res *config.Resolved, p *Plan, r Runner) (string, error)
 	}
 	if realRoot && !o.DryRun {
 		// kernel + initrd are loaded in memory now: provision default accounts into the live COW layer, then unmount cleanly
-		hostName, _ := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, o.Image) // "" when keep
+		hkey := SnapKey(o.Image, o.Index)                                                  // instance key: image, or image-N for parallel instances
+		hostName, _ := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, hkey) // "" when keep
 		rtv := config.EffectiveRuntime(res.Config.GuestDefaults, img.Runtime)
 		if o.Init != nil {
 			rtv = o.Init.ApplyRuntime(rtv)
 			if !o.Init.keep(FHostname) && o.Init.Hostname != "" {
-				hostName = o.Init.Hostname
+				hostName = scaleInitHostname(o.Init.Hostname, o.Image, o.Index)
 			}
 		}
 		ProvisionVMGuest(r, mnt, rtv, res.Config.Boot.VMFixESPFstab, hostName, out, warn)
