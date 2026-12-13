@@ -48,7 +48,7 @@ mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,proc,s
 cp "$BUSBOX" "$STAGE/bin/busybox"
 # applets the omloader engine + systemd-nspawn need at runtime
 for a in sh init mount umount mkdir ls cat echo env hostname ip sleep poweroff reboot login getty mdev setfont clear uname grep sed vi \
-         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout rmdir; do
+         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout rmdir cp mv sort awk install xargs; do
   ln -sf busybox "$STAGE/bin/$a"
 done
 # /sbin duplicates: WSL init hardcodes /sbin/mount for its per-session
