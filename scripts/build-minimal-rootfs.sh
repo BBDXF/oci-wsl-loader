@@ -48,13 +48,19 @@ mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,proc,s
 cp "$BUSBOX" "$STAGE/bin/busybox"
 # applets the omloader engine + systemd-nspawn need at runtime
 for a in sh init mount umount mkdir ls cat echo env hostname ip sleep poweroff reboot login getty mdev setfont clear uname grep sed vi \
-         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout; do
+         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout rmdir; do
   ln -sf busybox "$STAGE/bin/$a"
 done
-ln -sf busybox "$STAGE/sbin/init"
-ln -sf busybox "$STAGE/sbin/poweroff"
-ln -sf busybox "$STAGE/usr/sbin/mount"
-ln -sf busybox "$STAGE/usr/sbin/umount"
+# /sbin duplicates: WSL init hardcodes /sbin/mount for its per-session
+# "mount -a" (/etc/fstab processing) — without it every boot prints
+# "Processing /etc/fstab with mount -a failed." Relative targets must escape
+# the dir: busybox lives in /bin only (no /usr/bin in this rootfs).
+ln -sf ../bin/busybox "$STAGE/sbin/init"
+ln -sf ../bin/busybox "$STAGE/sbin/poweroff"
+ln -sf ../bin/busybox "$STAGE/sbin/mount"
+ln -sf ../bin/busybox "$STAGE/sbin/umount"
+ln -sf ../../bin/busybox "$STAGE/usr/sbin/mount"
+ln -sf ../../bin/busybox "$STAGE/usr/sbin/umount"
 
 # static omloader engine
 cp "$OMBIN" "$STAGE/usr/local/lib/omloader/omloader"
@@ -125,7 +131,10 @@ fi
 if [ ! -s "$STAGE/etc/machine-id" ]; then
   tr -d '-' < /proc/sys/kernel/random/uuid > "$STAGE/etc/machine-id"
 fi
-echo "fixtures: /usr/lib/os-release + /etc/machine-id present"
+# WSL init runs /sbin/mount -a at every session start; busybox mount exits 1
+# on a missing file ("can't read /etc/fstab") → boot warning. Ship an empty one.
+install -m644 /dev/null "$STAGE/etc/fstab"
+echo "fixtures: /usr/lib/os-release + /etc/machine-id + empty /etc/fstab present"
 
 echo "==================== 2d. CA bundle (TLS for pull) ===================="
 # The static engine verifies mirror TLS with Go's x509.SystemCertPool, which
