@@ -19,6 +19,28 @@ func (m *Model) bootNow(image, snapshot string, eph bool) {
 	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph}}, true
 }
 
+// shellInto asks the caller to open a shell in the selected (running) instance.
+func (m *Model) shellInto() {
+	if m.isel < 0 || m.isel >= len(m.images) {
+		return
+	}
+	img := m.images[m.isel]
+	// If the image has a running instance, hand off to boot-wsl shell.
+	lis, ok := m.Svc.(InstanceLister)
+	if ok {
+		if ri, err := lis.RunningInstances(); err == nil {
+			for _, x := range ri {
+				if x.Image == img.Name {
+					m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img.Name, Index: x.Index}}, true
+					return
+				}
+			}
+		}
+	}
+	// No running instance: still hand off — boot-wsl shell boots it if not running.
+	m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img.Name}}, true
+}
+
 // bootBB boots like bootNow but forces the busybox console shell for this one boot (omloader boot --shell busybox).
 func (m *Model) bootBB(image, snapshot string) {
 	if m.initGate(image, initNotice, func() { m.bootBB(image, snapshot) }) {

@@ -54,6 +54,7 @@ type Strings struct {
 	TooSmall                                                                                                        string
 	MenuBootBB                                                                                                      string
 	AutoBootBanner, AutoBootCancelled                                                                               string
+	MenuShell, NotRunning, ShellHint                                                                                string
 	KVM                                                                                                             KVMStrings
 }
 
@@ -131,7 +132,9 @@ func English() Strings {
 		StoreDirty: "NOT clean (run `omloader store check`)", StoreClean: "clean",
 
 		MenuBootBB: "Boot with the busybox shell (this boot only)", AutoBootBanner: "Booting %s (%s) in %d s -- press any key to cancel", AutoBootCancelled: "Auto-boot cancelled.",
-		NetTitle: "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
+		MenuShell: "Shell into guest", NotRunning: "That image has no running instance; boot it first (Enter on it), or boot-wsl shell will boot it on attach.",
+		ShellHint: "a: shell into the selected running instance",
+		NetTitle:  "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
 		HelpTitle:  "Help",
 		HelpScroll: "Up/Down/PgUp/PgDn: scroll    Esc / q / ?: close",
 		HelpPages: []HelpPage{

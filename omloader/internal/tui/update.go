@@ -244,6 +244,8 @@ func (m *Model) imagesKey(k Key, act string) {
 		}
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		m.imageMenu()
+	case k.Rune == 'a' && k.Name == "":
+		m.shellInto()
 	case k.Rune == 'r' && k.Name == "":
 		m.RefreshImages()
 		m.say(L.Refreshed)

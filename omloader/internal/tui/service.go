@@ -129,12 +129,25 @@ type LocalImporter interface {
 	ImportLocal(ctx context.Context, path, name string, w io.Writer) error
 }
 
+// RunningInstance is one currently-booted guest (from systemd-machined).
+type RunningInstance struct {
+	Image     string // image name (machine name minus the instance index suffix, if any)
+	Index     int    // instance index (0 for single instance)
+	LeaderPID string
+}
+
+// InstanceLister is the optional capability to list currently-running guests.
+type InstanceLister interface {
+	RunningInstances() ([]RunningInstance, error)
+}
+
 // BootRequest asks the caller to run `omloader boot` after the TUI has restored the terminal.
 type BootRequest struct {
 	Image, Snapshot string
 	Ephemeral       bool
 	Shell           string // "busybox": boot with the injected busybox console shell for this boot only (omloader boot --shell)
 	Flags           string // auto-boot only: boot.extra_cmdline_flags (poweroff_on_fail=1, experimental=oci)
+	Index           int    // parallel-instance index for ResAttach
 }
 
 // ResultKind is how the model ended.
@@ -147,6 +160,7 @@ const (
 	ResReboot
 	ResPowerOff
 	ResBoot
+	ResAttach // shell into a running instance (carried in BootRequest)
 )
 
 // Result is the model's final outcome.

@@ -62,7 +62,12 @@ func runDoctor(args []string, out, errw io.Writer) int {
 			loops++
 		}
 	}
-	report("loop devices", loops > 0, fmt.Sprintf("%d present (%d through loop%d); each boot uses one", loops, loops, loops-1))
+	report("loop devices", loops > 0, func() string {
+		if loops == 0 {
+			return "none found; each boot needs a loop device for the read-only base"
+		}
+		return fmt.Sprintf("%d available (loop0-loop%d); each running guest uses one", loops, loops-1)
+	}())
 
 	// 4. Images root reachable.
 	images := *ir

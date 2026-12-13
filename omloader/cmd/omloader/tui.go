@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -125,6 +126,9 @@ func runTUI(args []string, out, errw io.Writer) int {
 			}
 			fmt.Fprint(out, "\r\nPress Enter to return to the TUI... ")
 			bufio.NewReader(os.Stdin).ReadString('\n')
+		case tui.ResAttach:
+			_ = runBootWSLShell(shellAttachArgs(svc, res.Boot), out, errw)
+			continue // return to the TUI after the shell exits
 		default:
 			return tuiExitQuit
 		}
@@ -183,6 +187,27 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		udev("--start-exec-queue")
 	}
 	return rc
+}
+
+// shellAttachArgs builds the `boot-wsl shell` argv for a ResAttach.
+func shellAttachArgs(s *realSvc, req tui.BootRequest) []string {
+	a := []string{"--image", req.Image}
+	if req.Index > 0 {
+		a = append(a, "--index", fmt.Sprint(req.Index))
+	}
+	if s.cfgPath != "" {
+		a = append(a, "-c", s.cfgPath)
+	}
+	if s.imagesRoot != "" {
+		a = append(a, "--images-root", s.imagesRoot)
+	}
+	if s.snapRoot != "" {
+		a = append(a, "--snap-root", s.snapRoot)
+	}
+	if s.dataRoot != "" {
+		a = append(a, "--data-root", s.dataRoot)
+	}
+	return a
 }
 
 // isContainerImage reports whether the image is a container/OCI type (not a VM).
@@ -835,5 +860,35 @@ func (s *realSvc) Settings() ([]string, error) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// RunningInstances implements tui.InstanceLister: query systemd-machined.
+func (s *realSvc) RunningInstances() ([]tui.RunningInstance, error) {
+	b, err := exec.Command("machinectl", "list", "--no-legend", "--no-pager").Output()
+	if err != nil {
+		return nil, err
+	}
+	var out []tui.RunningInstance
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		machine := fields[0]
+		// machine name = <image> or <image>-<index>. Parse the trailing -N index.
+		image, index := machine, 0
+		if i := strings.LastIndexByte(machine, '-'); i > 0 {
+			if n, err := strconv.Atoi(machine[i+1:]); err == nil {
+				image, index = machine[:i], n
+			}
+		}
+		out = append(out, tui.RunningInstance{Image: image, Index: index})
+	}
+	return out, nil
+}
+
 var _ tui.Service = (*realSvc)(nil)
 var _ tui.LocalImporter = (*realSvc)(nil)
+var _ tui.InstanceLister = (*realSvc)(nil)
