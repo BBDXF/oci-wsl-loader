@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"omloader/internal/config"
@@ -209,15 +210,32 @@ func findRunningGuest(machine, rootfs string) (running bool, pid string) {
 	return false, ""
 }
 
-// guestPID finds the PID of a running guest whose rootfs is mounted at rootfs,
-// by scanning /proc for a process whose root directory is that mount. This is
-// the fallback when systemd-machined is not available to report the Leader.
-func guestPID(rootfs string) string {
+// guestPID finds the PID of a running guest — any process inside its
+// namespaces would do for nsenter --target, but the guest init (the lowest
+// PID in the instance cgroup subtree) is the stable choice.
+//
+// Primary match: the per-instance cgroup boot-wsl creates for every guest
+// (/sys/fs/cgroup/omloader-<machine>): the nspawn parent lands in its
+// supervisor child, guest processes under payload. /proc/<pid>/root is the
+// fallback for guests booted outside the wrapper — note the kernel resolves
+// that symlink inside the guest's own mount namespace, so for a pivot_root'd
+// guest it reads "/" and never matches; it only helps where the root is still
+// visible as a host path.
+func guestPID(rootfs string) string { return guestPIDIn("/proc", rootfs) }
+
+// guestPIDIn is guestPID over an arbitrary procfs directory (tests).
+func guestPIDIn(procDir, rootfs string) string {
+	// 1. instance cgroup: every process under omloader-<machine>/payload is a
+	//    guest process (systemd guests nest init.scope and services below it).
+	cg := "/omloader-" + filepath.Base(rootfs) + "/payload"
+	best, bestN := "", 0
+	// 2. /proc/<pid>/root fallback (see above).
 	want, err := filepath.EvalSymlinks(rootfs)
 	if err != nil {
 		want = rootfs
 	}
-	procs, err := os.ReadDir("/proc")
+	fallback := ""
+	procs, err := os.ReadDir(procDir)
 	if err != nil {
 		return ""
 	}
@@ -226,15 +244,27 @@ func guestPID(rootfs string) string {
 		if pid == "self" || pid == "thread-self" || !isAllDigits(pid) {
 			continue
 		}
-		root, err := os.Readlink(filepath.Join("/proc", pid, "root"))
-		if err != nil {
-			continue
+		if b, err := os.ReadFile(filepath.Join(procDir, pid, "cgroup")); err == nil {
+			for _, ln := range strings.Split(string(b), "\n") {
+				f := strings.SplitN(ln, ":", 3) // "hier:controllers:path"
+				if len(f) == 3 && (f[2] == cg || strings.HasPrefix(f[2], cg+"/")) {
+					if n, _ := strconv.Atoi(pid); best == "" || n < bestN {
+						best, bestN = pid, n
+					}
+					break
+				}
+			}
 		}
-		if root == want || strings.HasPrefix(root, want+"/") {
-			return pid
+		if fallback == "" {
+			if root, err := os.Readlink(filepath.Join(procDir, pid, "root")); err == nil && (root == want || strings.HasPrefix(root, want+"/")) {
+				fallback = pid
+			}
 		}
 	}
-	return ""
+	if best != "" {
+		return best
+	}
+	return fallback
 }
 
 func isAllDigits(s string) bool {

@@ -129,7 +129,8 @@ type LocalImporter interface {
 	ImportLocal(ctx context.Context, path, name string, w io.Writer) error
 }
 
-// RunningInstance is one currently-booted guest (from systemd-machined).
+// RunningInstance is one currently-booted guest (from the host's /proc scan of
+// live nspawn processes — see the InstanceLister implementors).
 type RunningInstance struct {
 	Image     string // image name (machine name minus the instance index suffix, if any)
 	Index     int    // instance index (0 for single instance)

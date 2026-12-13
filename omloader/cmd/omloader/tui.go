@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -863,31 +862,22 @@ func (s *realSvc) Settings() ([]string, error) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-// RunningInstances implements tui.InstanceLister: query systemd-machined.
+// RunningInstances implements tui.InstanceLister: the /proc scan of live
+// systemd-nspawn guests (the same source as `boot-wsl list`). The machined
+// registry cannot be used here: boot-wsl runs nspawn with --register=no
+// --keep-unit and the self-contained distro has no machined at all, so it
+// stays empty even with guests up — and a silent "nothing running" made the
+// TUI's Enter (attach-or-boot) boot a parallel instance instead of attaching
+// to the running one.
 func (s *realSvc) RunningInstances() ([]tui.RunningInstance, error) {
-	b, err := exec.Command("machinectl", "list", "--no-legend", "--no-pager").Output()
+	gs, err := nspawnGuests()
 	if err != nil {
 		return nil, err
 	}
 	var out []tui.RunningInstance
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) == 0 {
-			continue
-		}
-		machine := fields[0]
-		// machine name = <image> or <image>-<index>. Parse the trailing -N index.
-		image, index := machine, 0
-		if i := strings.LastIndexByte(machine, '-'); i > 0 {
-			if n, err := strconv.Atoi(machine[i+1:]); err == nil {
-				image, index = machine[:i], n
-			}
-		}
-		out = append(out, tui.RunningInstance{Image: image, Index: index})
+	for _, g := range gs {
+		image, index := parseMachineName(g.machine)
+		out = append(out, tui.RunningInstance{Image: image, Index: index, LeaderPID: g.pid})
 	}
 	return out, nil
 }

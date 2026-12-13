@@ -6,34 +6,36 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
-// runBootWSLList implements `omloader boot-wsl list`: it lists the guests
-// currently booted on this WSL host — one row per live systemd-nspawn process
-// — plus its machine name, nspawn PID and rootfs, so the user can see which
-// instances are running before attaching or booting. It is the management
-// overview for parallel instances.
-//
-// The scan of /proc is the only reliable source here: boot-wsl runs nspawn
-// with --register=no --keep-unit (no D-Bus/machined in the self-contained
-// oci-wsl-loader distro), so the machined registry stays empty even when
-// guests are up.
-func runBootWSLList(out, errw io.Writer) int {
-	type guest struct{ machine, rootfs, pid string }
-	var rows []guest
+// nspawnGuest is one live systemd-nspawn guest: its machine name (the rootfs
+// basename), rootfs mount point and nspawn PID.
+type nspawnGuest struct{ machine, rootfs, pid string }
 
-	procs, err := os.ReadDir("/proc")
+// nspawnGuests scans /proc for the guests this loader has booted — one entry
+// per live systemd-nspawn process whose --directory is a /newroot mount point.
+// The scan is the only reliable source: boot-wsl runs nspawn with
+// --register=no --keep-unit (no D-Bus/machined in the self-contained
+// oci-wsl-loader distro), so the machined registry stays empty even when
+// guests are up. It backs `boot-wsl list` and the TUI's running-instance
+// detection (Enter on an image = attach to a running instance).
+func nspawnGuests() ([]nspawnGuest, error) { return scanNspawnGuests("/proc") }
+
+// scanNspawnGuests is nspawnGuests over an arbitrary procfs directory (tests).
+func scanNspawnGuests(procDir string) ([]nspawnGuest, error) {
+	procs, err := os.ReadDir(procDir)
 	if err != nil {
-		fmt.Fprintln(errw, "error:", err)
-		return 1
+		return nil, err
 	}
+	var rows []nspawnGuest
 	for _, p := range procs {
 		pid := p.Name()
 		if !isAllDigits(pid) {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join("/proc", pid, "cmdline"))
+		b, err := os.ReadFile(filepath.Join(procDir, pid, "cmdline"))
 		if err != nil {
 			continue
 		}
@@ -52,9 +54,34 @@ func runBootWSLList(out, errw io.Writer) int {
 		if !strings.HasPrefix(rootfs, "/newroot/") {
 			continue
 		}
-		rows = append(rows, guest{filepath.Base(rootfs), rootfs, pid})
+		rows = append(rows, nspawnGuest{filepath.Base(rootfs), rootfs, pid})
 	}
+	return rows, nil
+}
 
+// parseMachineName splits a machine name ("<image>", or "<image>-<index>" for
+// a parallel instance) into the image name and the instance index. A trailing
+// segment that is not a number is part of the image name (my-img -> "my-img").
+func parseMachineName(machine string) (image string, index int) {
+	if i := strings.LastIndexByte(machine, '-'); i > 0 {
+		if n, err := strconv.Atoi(machine[i+1:]); err == nil {
+			return machine[:i], n
+		}
+	}
+	return machine, 0
+}
+
+// runBootWSLList implements `omloader boot-wsl list`: it lists the guests
+// currently booted on this WSL host — one row per live systemd-nspawn process
+// — plus its machine name, nspawn PID and rootfs, so the user can see which
+// instances are running before attaching or booting. It is the management
+// overview for parallel instances.
+func runBootWSLList(out, errw io.Writer) int {
+	rows, err := nspawnGuests()
+	if err != nil {
+		fmt.Fprintln(errw, "error:", err)
+		return 1
+	}
 	if len(rows) == 0 {
 		fmt.Fprintln(out, "no guests are currently booted.")
 		return 0
