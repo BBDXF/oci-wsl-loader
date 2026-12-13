@@ -42,7 +42,7 @@ file "$BUSBOX" | grep -q "statically linked" || { echo "busybox is not static"; 
 
 echo "==================== 2. assemble rootfs ===================="
 rm -rf "$STAGE"
-mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,var/lib/omloader,proc,sys,dev,tmp,run,mnt,opt,home,var/run,usr/sbin,usr/lib/systemd}
+mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,proc,sys,dev,tmp,run,mnt,opt,home,var/run,usr/sbin,usr/lib/systemd}
 
 # busybox applets
 cp "$BUSBOX" "$STAGE/bin/busybox"
@@ -80,18 +80,18 @@ else
 fi
 
 echo "==================== 3. config: storage + boot-to-TUI ===================="
-# persistent storage inside the (persistent) WSL rootfs
-mkdir -p "$STAGE/var/lib/omloader"/{images,snapshots,data,cache}
+# persistent storage inside the (persistent) WSL rootfs, under the unified /omloader root
+mkdir -p "$STAGE/omloader"/{images,snapshots,data,cache}
 cat > "$STAGE/etc/omloader.yaml" <<EOF
 storage:
   images:
-    path: /var/lib/omloader/images
+    path: /omloader/images
   snapshots:
-    path: /var/lib/omloader/snapshots
+    path: /omloader/snapshots
 data:
-  default_location: /var/lib/omloader/data
+  default_location: /omloader/data
 cache:
-  path: /var/lib/omloader/cache
+  path: /omloader/cache
 guest:
   init: accept-defaults
 EOF
@@ -131,8 +131,8 @@ cat > "$STAGE/root/.profile" <<'EOF'
 # are found by the WSL boot adapter and the console shell.
 export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
 if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
-    /usr/local/bin/omloader tui --images-root /var/lib/omloader/images \
-        --snap-root /var/lib/omloader/snapshots --data-root /var/lib/omloader/data
+    /usr/local/bin/omloader tui --images-root /omloader/images \
+        --snap-root /omloader/snapshots --data-root /omloader/data
     echo
     echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
 fi
@@ -148,8 +148,8 @@ cat > "$STAGE/etc/profile" <<'EOF'
 # oci-wsl-loader: boot straight into the omloader TUI (fall back to a shell on quit).
 export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
 if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
-    /usr/local/bin/omloader tui --images-root /var/lib/omloader/images \
-        --snap-root /var/lib/omloader/snapshots --data-root /var/lib/omloader/data
+    /usr/local/bin/omloader tui --images-root /omloader/images \
+        --snap-root /omloader/snapshots --data-root /omloader/data
     echo
     echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
 fi
