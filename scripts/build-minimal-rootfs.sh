@@ -48,7 +48,7 @@ mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,proc,s
 cp "$BUSBOX" "$STAGE/bin/busybox"
 # applets the omloader engine + systemd-nspawn need at runtime
 for a in sh init mount umount mkdir ls cat echo env hostname ip sleep poweroff reboot login getty mdev setfont clear uname grep sed vi \
-         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar; do
+         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout; do
   ln -sf busybox "$STAGE/bin/$a"
 done
 ln -sf busybox "$STAGE/sbin/init"
@@ -126,6 +126,38 @@ if [ ! -s "$STAGE/etc/machine-id" ]; then
   tr -d '-' < /proc/sys/kernel/random/uuid > "$STAGE/etc/machine-id"
 fi
 echo "fixtures: /usr/lib/os-release + /etc/machine-id present"
+
+echo "==================== 2d. CA bundle (TLS for pull) ===================="
+# The static engine verifies mirror TLS with Go's x509.SystemCertPool, which
+# reads a fixed list of paths — first /etc/ssl/certs/ca-certificates.crt.
+# Without it every pull dies with "x509: certificate signed by unknown
+# authority". Prefer the build host's bundle (Arch ships ca-certificates.crt
+# as a symlink to the real bundle; wc -c dereferences); fall back to a cached
+# copy of the Mozilla bundle (curl.se).
+CACERT_CACHE="$ROOT/build/cacert.pem"
+CA_SRC=""
+for c in /etc/ssl/certs/ca-certificates.crt \
+         /etc/ca-certificates/extracted/tls-ca-bundle.pem \
+         /etc/pki/tls/certs/ca-bundle.crt \
+         /etc/ssl/certs/ca-bundle.crt; do
+  [ -s "$c" ] || continue
+  if [ "$(wc -c < "$c")" -gt 100000 ]; then CA_SRC="$c"; break; fi
+done
+if [ -z "$CA_SRC" ]; then
+  cache_ok=0
+  if [ -s "$CACERT_CACHE" ] && [ "$(wc -c < "$CACERT_CACHE")" -ge 100000 ]; then cache_ok=1; fi
+  if [ "$cache_ok" = 0 ]; then
+    echo "no usable host CA bundle; downloading Mozilla bundle (cache: $CACERT_CACHE) ..."
+    curl -fsSL --connect-timeout 15 --max-time 120 -o "$CACERT_CACHE" https://curl.se/ca/cacert.pem || rm -f "$CACERT_CACHE"
+  fi
+  if [ -s "$CACERT_CACHE" ]; then CA_SRC="$CACERT_CACHE"; fi
+fi
+if [ -n "$CA_SRC" ]; then
+  install -Dm644 "$CA_SRC" "$STAGE/etc/ssl/certs/ca-certificates.crt"
+  echo "CA bundle: $CA_SRC ($(wc -c < "$CA_SRC") bytes) -> /etc/ssl/certs/ca-certificates.crt"
+else
+  echo "WARNING: no CA bundle found (host or cache); TLS pulls will fail in this distro"
+fi
 
 echo "==================== 3. config: storage + boot-to-TUI ===================="
 # persistent storage inside the (persistent) WSL rootfs, under the unified /omloader root
