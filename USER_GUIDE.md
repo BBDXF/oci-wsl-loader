@@ -31,6 +31,11 @@ wsl -d oci-wsl-loader    # 登录后直达 TUI
 **注意：**
 - 只有管理（拉取 / 快照 / TUI 浏览）免 root；**启动 guest**（挂载 + nspawn）需要 root。
 - 最小 rootfs 里捆绑的 systemd-nspawn 来自构建宿主（Arch），跨架构需在对应宿主上重跑构建脚本。
+- **Guest 启动前置（一次性，Windows 侧）**：WSL ≥ 2.9 默认按发行版隔离 cgroup，发行版内 guest boot 会读不到 cgroup 控制器（`Failed to determine supported controllers: Protocol driver not attached`）。在 `%USERPROFILE%\.wslconfig` 加入后 `wsl --shutdown` 重启：
+  ```ini
+  [wsl2]
+  isolateDistroCgroup = false
+  ```
 
 ---
 

@@ -21,15 +21,18 @@ func preflightBootWSL(nspawnBin string, imageDir string) error {
 	// Host binaries. On the WSL host these come from systemd-container
 	// (systemd-nspawn, machinectl) and util-linux (nsenter). nspawn is needed to
 	// boot; nsenter/machinectl are needed for `boot-wsl shell` attach.
+	// Hard dependencies: nspawn boots, nsenter enters a running guest.
 	for bin, hint := range map[string]string{
 		"systemd-nspawn": "systemd-nspawn is missing. Install it on the WSL host, e.g. 'sudo pacman -S systemd-container' (Arch) or 'sudo apt install systemd-container' (Debian/Ubuntu).",
 		"nsenter":        "nsenter is missing (part of util-linux). boot-wsl shell needs it to enter a running guest.",
-		"machinectl":     "machinectl is missing (part of systemd-container). boot-wsl shell uses it to find a running guest.",
 	} {
 		if _, err := exec.LookPath(bin); err != nil {
 			return fmt.Errorf("%s\n  %s", hint, bin)
 		}
 	}
+	// machinectl is optional: attach uses systemd-machined when present and
+	// otherwise falls back to scanning /proc for the mounted guest rootfs (the
+	// self-contained oci-wsl-loader distro has no systemd, so no machined).
 	// The image must be present and its squashfs base readable before boot, so a
 	// stale/partial copy fails early with a clear message instead of a mount
 	// error ("no such file or directory") after overlay setup.

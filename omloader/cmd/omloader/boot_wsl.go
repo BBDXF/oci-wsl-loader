@@ -162,6 +162,15 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 // the exit code of the nspawn process (0 = guest exited cleanly).
 func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot bool, netMode string, spec *boot.SwitchSpec) int {
 	args := []string{"--directory", spec.NewRoot}
+	// Bypass the system bus and machine registration. The minimal WSL distro has
+	// no D-Bus/systemd, so nspawn's default transient-scope + machined
+	// registration would fail ("Failed to open system bus"). --register=no
+	// --keep-unit is the documented combo (man systemd-nspawn) that skips
+	// sd_bus_default_system, the scope allocation, and machined entirely.
+	// Side effect: --slice=/--property= go inert (we don't use them). The cgroup
+	// controller probe still runs in this parent process, which is why the distro
+	// also needs a clean /proc/1/cgroup (WSL: [wsl2] isolateDistroCgroup=false).
+	args = append(args, "--register=no", "--keep-unit")
 	if bootFlag {
 		args = append(args, "--boot")
 	}

@@ -15,6 +15,18 @@ wsl --import oci-wsl-loader <安装目录> dist/minimal-rootfs.tar
 wsl -d oci-wsl-loader     # 登录直达 TUI
 ```
 
+> **Guest 启动前置（一次性，Windows 侧）**：WSL ≥ 2.9 默认按发行版隔离 cgroup
+> （`isolateDistroCgroup`），导致发行版内 guest boot 读不到 cgroup 控制器列表
+> （`Failed to determine supported controllers: Protocol driver not attached`）。
+> 在 `%USERPROFILE%\.wslconfig` 加入后 `wsl --shutdown` 重启：
+>
+> ```ini
+> [wsl2]
+> isolateDistroCgroup = false
+> ```
+>
+> 只影响发行版的 cgroup 视图，官方选项、可逆。
+
 ## 目标与解决的问题
 
 给 WSL2 用户一个"**装进去就是 TUI 的发行版**"：

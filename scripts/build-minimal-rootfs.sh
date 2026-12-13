@@ -75,9 +75,57 @@ if [ -n "$NSPAWN" ]; then
     install -Dm755 "$lib" "$STAGE/$rel"
   done
   echo "bundled: $NSPAWN + $(ldd "$NSPAWN" | grep -c '/') dynamic deps"
+
+  # nspawn also dlopen's libmount/libblkid/libsystemd/libgcc_s at runtime — ldd
+  # can't see these. Bundle their full recursive closure, else guest boots fail
+  # with "mangle mount options: Operation not supported" (libmount) or
+  # "Failed to determine supported controllers" (libsystemd/cgroup).
+  declare -A LIB_SEEN
+  bundle_dep() {
+    local lib="$1" canon dep
+    [ -e "$lib" ] || return 0
+    canon="$(readlink -f "$lib")"
+    if [ -n "${LIB_SEEN[$canon]:-}" ]; then return 0; fi
+    LIB_SEEN[$canon]=1
+    install -Dm755 "$lib" "$STAGE/${lib#/}"
+    for dep in $(ldd "$lib" 2>/dev/null | grep -oE '^/[^ ]+' | grep -v vdso); do
+      bundle_dep "$dep"
+    done
+  }
+  for soname in libmount.so.1 libblkid.so.1 libsystemd.so.0 libgcc_s.so.1; do
+    # awk reads the whole cache (no early `exit`): an early exit would SIGPIPE
+    # ldconfig -> pipefail -> set -e aborts the script (rc=141).
+    p="$(ldconfig -p | awk -v n="$soname" '$1==n && !f {print $NF; f=1}')"
+    if [ -n "$p" ]; then bundle_dep "$p"; else echo "  WARN: $soname not in ldconfig cache"; fi
+  done
+  echo "bundled: nspawn dlopen closure (libmount/libblkid/libsystemd/libgcc_s + deps)"
+
+  # util-linux unshare (the busybox unshare applet lacks --cgroup/--map-auto-root;
+  # the WSL adapter's network/mount helpers and ops use the real one). install
+  # unlinks the busybox applet symlink first — never `cp` over it, which would
+  # write through the symlink and corrupt bin/busybox itself.
+  if [ -x /usr/sbin/unshare ]; then
+    rm -f "$STAGE/bin/unshare"
+    install -m755 /usr/sbin/unshare "$STAGE/bin/unshare"
+    echo "bundled: util-linux unshare -> /bin/unshare"
+  fi
 else
   echo "WARNING: systemd-nspawn not found on host; guest boots in this distro will fail"
 fi
+
+echo "==================== 2c. nspawn runtime fixtures ===================="
+# nspawn refuses to set up a guest without these:
+#   /usr/lib/os-release — bind-mounted into every guest (+ /etc/os-release symlink)
+#   /etc/machine-id     — host machine id, required to spawn a container
+mkdir -p "$STAGE/usr/lib" "$STAGE/etc"
+if [ -f /usr/lib/os-release ]; then
+  install -m644 /usr/lib/os-release "$STAGE/usr/lib/os-release"
+  ln -sf ../usr/lib/os-release "$STAGE/etc/os-release"
+fi
+if [ ! -s "$STAGE/etc/machine-id" ]; then
+  tr -d '-' < /proc/sys/kernel/random/uuid > "$STAGE/etc/machine-id"
+fi
+echo "fixtures: /usr/lib/os-release + /etc/machine-id present"
 
 echo "==================== 3. config: storage + boot-to-TUI ===================="
 # persistent storage inside the (persistent) WSL rootfs, under the unified /omloader root
@@ -158,7 +206,7 @@ chmod 644 "$STAGE/etc/profile"
 
 echo "==================== 4. package for wsl --import ===================="
 rm -rf "$DIST"; mkdir -p "$DIST"
-sudo tar -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
+sudo tar --numeric-owner --xattrs -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
 sudo chown "$(id -u)":"$(id -g)" "$DIST/minimal-rootfs.tar"
 echo "built: $DIST/minimal-rootfs.tar ($(du -h "$DIST/minimal-rootfs.tar" | cut -f1))"
 echo
@@ -166,6 +214,11 @@ echo "import into WSL (from Windows PowerShell):"
 echo "  wsl --import oci-wsl-loader <install-dir> $DIST/minimal-rootfs.tar"
 echo "  wsl -d oci-wsl-loader"
 echo "  # → boots straight into the omloader TUI"
+echo
+echo "PREREQ (one-time, Windows side): guest boots need clean per-distro cgroup"
+echo "controllers. Add to %USERPROFILE%\\.wslconfig, then 'wsl --shutdown':"
+echo "  [wsl2]"
+echo "  isolateDistroCgroup = false"
 echo
 echo "sanity: engine runs static in the staged rootfs:"
 sudo chroot "$STAGE" /usr/local/bin/omloader version
