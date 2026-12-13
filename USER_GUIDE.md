@@ -1,0 +1,221 @@
+# oci-wsl-loader 使用指引（User Guide）
+
+本指南覆盖日常使用的全部流程与最佳实践。**新用户建议按顺序读一遍**，再按需查阅具体章节。
+
+目录：
+1. [安装与导入](#安装与导入)
+2. [管理 TUI：日常主入口](#管理-tui日常主入口)
+3. [命令行：快捷操作](#命令行快捷操作)
+4. [并行运行多个实例](#并行运行多个实例)
+5. [网络模式选择](#网络模式选择)
+6. [Shell 直达 guest](#shell-直达-guest)
+7. [快照与回滚](#快照与回滚)
+8. [导入本地 rootfs](#导入本地-rootfs)
+9. [诊断与排障](#诊断与排障)
+10. [最佳实践速查](#最佳实践速查)
+
+---
+
+## 安装与导入
+
+```bash
+# 构建产物（或直接下 CI 的 release 产物）
+sudo bash scripts/build-minimal-rootfs.sh
+
+# 在 Windows PowerShell 里导入 WSL 发行版
+wsl --import oci-wsl-loader <安装目录> dist/minimal-rootfs.tar
+wsl -d oci-wsl-loader    # 登录后直达 TUI
+```
+
+**注意：**
+- 只有管理（拉取 / 快照 / TUI 浏览）免 root；**启动 guest**（挂载 + nspawn）需要 root。
+- 最小 rootfs 里捆绑的 systemd-nspawn 来自构建宿主（Arch），跨架构需在对应宿主上重跑构建脚本。
+
+---
+
+## 管理 TUI：日常主入口
+
+登录后直接进 TUI。它是**日常管理主界面**，列表、快照树、拉取、多实例都在这里完成。
+
+### Images 列表（主界面）
+
+| 按键 | 动作 |
+|------|------|
+| **Enter** | 智能动作：实例在跑 → **附加**进 shell；多个在跑 → 弹选择器让你选；没在跑 → 正常启动 |
+| `e` | 启动临时（ephemeral）实例（退出丢弃改动） |
+| `a` | 附加到运行中的实例（nsenter shell 进 guest） |
+| `o` / `→` | 打开该镜像的**快照视图**；有实例在跑时先弹选择器选哪个实例 |
+| `s` | 快照菜单（create / revert / delete / prune 等） |
+| `Space` / `m` | 镜像菜单 |
+| `r` | 刷新镜像列表 |
+| `q` | 退出（有实例在跑会确认） |
+
+### 快照视图 / 详情
+
+进入某镜像（或某实例）的快照树后，方向键选行，**Enter** 落在默认快照（最近 boot 的，否则 current），可对选中项执行快照操作。
+
+### Pull 界面（拉取/导入）
+
+在线拉取发行版镜像；在来源列表按 **`i`** 可导入本地 `wsl --export` 的 rootfs tar。
+
+> **最佳实践**：`o` 打开快照视图时，若该镜像有多个实例在跑会先弹选择器——选 "base image" 看镜像本体快照，选某个 `instance #N` 则管理**那个实例**自己的快照树。这样"每个实例各自的快照"在 TUI 里一目了然。
+
+---
+
+## 命令行：快捷操作
+
+TUI 之外的命令行快捷入口，适合脚本化 / 一条命令直达：
+
+```bash
+# Shell 直达（最有用的入口）
+sudo omloader.bin shell ubuntu-wsl          # 别名 s
+sudo omloader.bin s ubuntu-wsl --index 1     # 指定实例
+
+# 启动 / 附加
+sudo omloader.bin boot-wsl --image alpine --accept-defaults &
+sudo omloader.bin boot-wsl shell --image ubuntu-wsl
+
+# 诊断
+sudo omloader.bin doctor
+sudo omloader.bin boot-wsl list
+```
+
+`boot-wsl shell` / `shell` 的行为：**实例在跑就附加，没跑就启动并保持交互**——和 `wsl -d` 一条命令直达体验一致。
+
+---
+
+## 并行运行多个系统
+
+WSL 是共享内核，多个系统可同时跑，各有独立挂载点与命名空间。用「镜像名 + 实例编号」区分每个运行中的系统。
+
+### 两个不同镜像
+
+```bash
+sudo omloader.bin boot-wsl --image alpine \
+    --images-root ./images --snap-root ./snapshots --accept-defaults &
+sudo omloader.bin boot-wsl --image ubuntu-wsl \
+    --images-root ./images --snap-root ./snapshots --accept-defaults &
+```
+
+自动用不同挂载点（`/newroot/alpine`、`/newroot/ubuntu-wsl`），互不干扰。
+
+### 同一镜像多实例
+
+```bash
+sudo omloader.bin boot-wsl --image ubuntu-wsl --index 1 --accept-defaults &
+sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --accept-defaults &
+```
+
+- **`--index N`**：给实例唯一编号。挂载点 `…-N`、机器名 `<image>-N`、**快照树 `<snapRoot>/<image>-N`** 都独立。
+- **`--ephemeral`（可选）**：加它则实例退出时丢弃改动；**不加则持久**（改动保留）。各实例快照写层独立，互不损坏。
+- 每个实例都有自己独立的持久快照树，可各自管理、回滚、打快照。
+
+> **最佳实践**：
+> - 日常多开直接用 TUI —— Images 列表 **Enter** → 实例在跑自动附加，选 "new instance" 自动开下一个空闲编号的实例。
+> - 想确认跑着哪些实例：`omloader boot-wsl list`（列出机器名 + Leader PID）。
+> - 同一实例想开**多个 shell**：开 N 个终端各跑一次 `omloader shell <镜像>`，全部进同一个 guest，互不干扰。
+
+### 并发限制（重要）
+
+- **loop 设备**：WSL 宿主一般 8 个（`/dev/loop0-7`），每个运行系统占 1 个挂只读 base。超出报 `no loop devices`，需逐个退出释放。
+- **快照**：快照管理（pull/snapshot/revert）在系统**全部退出后**才能做；有实例在跑会被引用计数锁拒绝（这是保护，不是 bug）。
+
+---
+
+## 网络模式选择
+
+```bash
+--network=host    # 默认：共享 WSL 的 eth0，与宿主、其他系统同网段直接互通
+--network=veth    # 每实例独立 veth 网卡（需容器内 networkd 配 IP）
+--network=none    # 完全隔离，无网络（只有 lo）
+```
+
+> **最佳实践**：
+> - **默认用 `host`**：最贴 WSL"共享内核一起用"的定位，无需配网络，实例间走 IP 直连互通。
+> - host 模式共享网络栈：两个实例监听同一端口会冲突——需要则用不同端口，或改用 `veth`/`none`。
+> - 需要强隔离（多用户 / 多环境互不可见）时用 `none`；`veth` 适合要独立网卡但又能互通的场景（多一步配 IP）。
+
+---
+
+## Shell 直达 guest
+
+想直接进某个系统的 shell，不重新 boot：
+
+```bash
+sudo omloader.bin shell ubuntu-wsl          # 实例在跑就附加，没跑就启动并停在里面
+sudo omloader.bin s ubuntu-wsl --index 1    # 指定实例
+sudo omloader.bin boot-wsl shell --image ubuntu-wsl   # 完整写法
+```
+
+- `shell <image>` 或 `shell --image ubuntu` 都行（位置参数直接当镜像名，贴 WSL 生态）。
+- 通过 systemd-machined 找 Leader PID，再 `nsenter --mount --uts --ipc --pid` 进 guest 命名空间——busybox 和 systemd guest 都适用。
+- **shell 附加不占新 loop 设备**，也不影响快照锁（实例已锁，退出后自然释放）。
+
+---
+
+## 快照与回滚
+
+快照模型：**base = 原始镜像（只读）→ current = 你的实时状态 → 快照 = 中间冻结点**。每个实例（index N）有独立快照树，管理方式与镜像本体相同。
+
+```bash
+# 快照操作（在 loader 里、boot 前/后做，不是 guest 运行中打）
+sudo omloader.bin snapshot list ubuntu-wsl                 # 看快照树
+sudo omloader.bin snapshot list ubuntu-wsl-2               # 看实例 2 的快照树
+sudo omloader.bin snapshot create ubuntu-wsl-2 my-checkpoint --root <snaproot>
+sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
+```
+
+- **实例的快照树 key 就是 `<镜像>-<index>`**：`snapshot list ubuntu-wsl-2` 直接管实例 2 的快照。
+- 回滚 = 删 COW 层，几秒还原。
+- 快照操作要求该实例**已退出**（引用计数锁会拒绝运行中的实例）。
+
+> **最佳实践**：
+> - 改动前先打快照：给实例打 `my-checkpoint`，出问题 `revert` 秒回。
+> - 快照在 TUI 里更直观：`o` 进实例快照树，方向键选中后打 / 回滚 / 删除。
+
+---
+
+## 导入本地 rootfs
+
+把 WSL 官方发行版（`wsl --export` 出的 tar）导入成快照模型：
+
+- **TUI**：Pull 界面来源列表按 **`i`**，填 tar 路径 + 镜像名。
+- **CLI**：`omloader import wsl ROOTFS.tar --name <镜像名> --out <images-root>`（走同一套清洗 + squashfs 流程）。
+
+这样 WSL 官方 Ubuntu / Debian 也能享受只读 base + COW 快照 + 并行实例。
+
+---
+
+## 诊断与排障
+
+启动或附加出问题时，先跑两个自检：
+
+```bash
+sudo omloader.bin doctor           # 宿主工具 / machined / loop / 镜像目录一次查完
+sudo omloader.bin boot-wsl list    # 列出在跑的 guest 及实例号，方便 attach
+```
+
+- **`doctor`**：报 `binary: systemd-nspawn` 等 OK/FAIL，loop 设备数、machined 是否活跃、images root 是否可达；缺工具会给安装提示（如 `sudo pacman -S systemd-container`）。
+- **`boot-wsl shell`** 启动前预检宿主工具和镜像完整性，缺 `base.squashfs` 或二进制时给**明确中文错误**，而不是深处的 mount 报错。
+- **loop 不够**：报 `no loop devices`，逐个 `machinectl terminate` 退出实例释放。
+
+**常见问题：**
+| 现象 | 处理 |
+|------|------|
+| 报 `no loop devices` | 并行实例太多，退出一些释放 loop 设备 |
+| 快照操作被拒 | 该实例还在跑，先 `machinectl terminate <机器名>` 再管快照 |
+| shell 说 "not booted" 却重新 boot | entrypoint 的 `sleep N` 太短已自行退出；测 attach 用长 sleep（如 `sleep 600`）并保持 boot 进程存活 |
+| 清理残留 | `pkill -x <二进制名>`（不要用 `-f` 匹配自己），确认 `mount` 无 `/newroot`/`omloader` 残留 |
+
+---
+
+## 最佳实践速查
+
+1. **日常多开用 TUI**：Enter 附加 / 选 "new instance" 自动开新实例；不用记命令行。
+2. **进 guest 用 `shell`**：`omloader s <镜像>` 一条命令，附加优先、无则启动。
+3. **网络默认 `host`**：最省事、互通；需要隔离再换 `veth`/`none`。
+4. **改动前打快照**：给实例打 `my-checkpoint`，出问题 `revert` 秒回。
+5. **多实例各管各的快照**：`o` 弹选择器选实例，`snapshot list <镜像>-N` 管实例 N。
+6. **多 shell 进同一实例**：跑 N 次 `omloader shell <镜像>`，全部并行进同一个 guest。
+7. **loop 设备是上限**：8 个 loop，最多约 8 个并行系统，超了逐个退出。
+8. **快照前先退出实例**：快照管理在实例停掉后才能做。
