@@ -10,13 +10,67 @@ import (
 // bootNow ends the TUI with a boot request; there is no confirmation (the key bar says what Enter does).
 // snapshot is "current", a snapshot label or "base"; ephemeral boots discard their changes.
 func (m *Model) bootNow(image, snapshot string, eph bool) {
-	if m.initGate(image, initNotice, func() { m.bootNow(image, snapshot, eph) }) {
+	m.bootNowIndex(image, 0, snapshot, eph)
+}
+
+// bootOrAttach is the primary Enter action for an image: attach to a running
+// instance (the `boot-wsl shell` semantic), or boot a fresh one. With several
+// running, the user picks one; a "new instance" entry always creates one.
+func (m *Model) bootOrAttach(image string) {
+	lis, ok := m.Svc.(InstanceLister)
+	var running []RunningInstance
+	if ok {
+		if ri, err := lis.RunningInstances(); err == nil {
+			for _, x := range ri {
+				if x.Image == image {
+					running = append(running, x)
+				}
+			}
+		}
+	}
+	switch len(running) {
+	case 0:
+		m.bootNow(image, "current", false) // fresh index-0 boot (current behavior)
+	case 1:
+		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Index: running[0].Index}}, true
+	default:
+		// N>1: chooser.
+		items := make([]string, 0, len(running)+1)
+		for _, x := range running {
+			items = append(items, fmt.Sprintf("attach instance #%d", x.Index))
+		}
+		items = append(items, "new instance", L.Cancel)
+		m.menu("Select an instance of "+image, items, func(i int) {
+			if i >= 0 && i < len(running) {
+				m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Index: running[i].Index}}, true
+			} else if i == len(running) {
+				m.newInstance(image, running)
+			}
+		})
+	}
+}
+
+// newInstance boots a fresh parallel instance of the image at the next free
+// index. Parallel instances of the same image isolate their write layer (--ephemeral).
+func (m *Model) newInstance(image string, running []RunningInstance) {
+	next := 1
+	for _, x := range running {
+		if x.Index >= next {
+			next = x.Index + 1
+		}
+	}
+	m.bootNowIndex(image, next, "current", true)
+}
+
+// bootNowIndex is bootNow with an explicit parallel-instance index.
+func (m *Model) bootNowIndex(image string, index int, snapshot string, eph bool) {
+	if m.initGate(image, initNotice, func() { m.bootNowIndex(image, index, snapshot, eph) }) {
 		return
 	}
 	if lb, ok := m.Svc.(LastBooter); ok && m.prefs().RememberLast {
 		lb.RememberBoot(image, snapshot, eph)
 	}
-	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph}}, true
+	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph, Index: index}}, true
 }
 
 // shellInto asks the caller to open a shell in the selected (running) instance.

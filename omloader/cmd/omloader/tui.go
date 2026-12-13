@@ -169,6 +169,9 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 	if req.Shell != "" {
 		args = append(args, "--shell", req.Shell)
 	}
+	if req.Index > 0 {
+		args = append(args, "--index", fmt.Sprint(req.Index), "--ephemeral")
+	}
 	var rc int
 	if inWSL() {
 		// WSL adaptation: containers cannot switch_root (that would tear down the

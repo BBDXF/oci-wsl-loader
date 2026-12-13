@@ -232,7 +232,7 @@ func (m *Model) imagesKey(k Key, act string) {
 	switch {
 	case act == "select":
 		if len(m.images) > 0 {
-			m.bootNow(m.images[m.isel].Name, "current", false)
+			m.bootOrAttach(m.images[m.isel].Name)
 		}
 	case k.Rune == 'o' && k.Name == "" || k.Name == "right":
 		if len(m.images) > 0 {
