@@ -4,7 +4,7 @@ storage:
     path: /omloader/images
   snapshots:
     label: OMLOADER
-    path: /snapshots
+    path: /omloader/snapshots
     fs_required: [ext4, btrfs, xfs]
     fallback: tmpfs
     # store-file mode: an ext4 image (label OMLOADER) on the host partition (exFAT/NTFS/vfat<4G/ext4...). A real
@@ -36,7 +36,7 @@ boot:
 data:
   default_backend: dir
   default_vm_backend: ext4-file
-  default_location: /OMLOADER/data
+  default_location: /omloader/data
   auto_home_volume: true
   fallback_if_missing: system-layer
 devices:
@@ -57,7 +57,7 @@ mirror_policy:
   region_preset: global   # cn: also try the region: cn servers of every source (configs/sources.yaml) as fallbacks
 # sources: the built-in sources/mirrors catalog lives in configs/sources.yaml (embedded; user copy: omloader/sources.yaml on the data partition)
 cache:
-  path: /OMLOADER/cache
+  path: /omloader/cache
   max_size_gb: 20
   offline: auto   # auto | on (never go online) | off (always check upstream)
 policy:

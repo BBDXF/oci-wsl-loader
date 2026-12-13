@@ -58,23 +58,17 @@ func loaderEnv() map[string]string {
 	return m
 }
 
-// loadCfg loads the global config; the default cache path /OMLOADER/cache means "cache/ on the OMLOADER partition",
-// which the live system mounts at /mnt/snap.
+// loadCfg loads the global config; the default cache path /omloader/cache lives under
+// the unified storage root /omloader. On a Ventoy live-ISO it is the "cache/ on the
+// OMLOADER partition", mounted at /mnt/snap.
 func loadCfg(path string) (*config.Config, error) {
 	r, err := config.Load(path, "")
 	if err != nil {
 		return nil, err
 	}
 	c := &r.Config
-	if r.Sources["cache.path"] == config.LayerDefaults && c.Cache.Path == "/OMLOADER/cache" {
-		if inWSL() {
-			// WSL has no OMLOADER partition: default the cache to a user-writable
-			// directory instead of /OMLOADER/cache, so `omloader pull` works without
-			// root (the images/snapshots paths are overridden via --images-root etc.).
-			if h, err := os.UserHomeDir(); err == nil && h != "" {
-				c.Cache.Path = filepath.Join(h, ".cache", "omloader")
-			}
-		} else if _, err := os.Stat("/OMLOADER"); err != nil && loaderEnv()["SNAPOK"] == "1" {
+	if r.Sources["cache.path"] == config.LayerDefaults && c.Cache.Path == "/omloader/cache" {
+		if _, err := os.Stat("/omloader"); err != nil && loaderEnv()["SNAPOK"] == "1" {
 			c.Cache.Path = "/mnt/snap/cache"
 		}
 	}

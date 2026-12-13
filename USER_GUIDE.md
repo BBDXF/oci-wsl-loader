@@ -189,12 +189,14 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 
 ## 存储与配置位置
 
+本系统以 **root** 身份运行（登录直达 TUI），全部数据统一放在 **`/omloader`** 下——Windows 资源管理器里可直接访问 `\\wsl$\oci-wsl-loader\omloader` 并**整体备份**这个文件夹。
+
 | 数据 | 默认位置 | 命令行覆盖 |
 |------|--------|-----------|
 | 镜像 rootfs | `/omloader/images` | `--images-root DIR` |
-| 快照树（含每实例 `<镜像>-N`） | `/snapshots` | `--snap-root DIR` |
-| 数据卷 | `/OMLOADER/data` | `--data-root DIR` |
-| 拉取缓存 | `/OMLOADER/cache` | `cache.path` |
+| 快照树（含每实例 `<镜像>-N`） | `/omloader/snapshots` | `--snap-root DIR` |
+| 数据卷 | `/omloader/data` | `--data-root DIR` |
+| 拉取缓存 | `/omloader/cache` | `cache.path` |
 
 - 快照树按 `image[: "-"+index]` 组织：实例 N 的快照在 `<snap-root>/<镜像>-N/`，与镜像本体（index 0）分开。
 - 全局配置在 `omloader.yaml`，用 `-c <file>` 显式传入；未提供时用编译进引擎的内置默认（`configs/defaults.yaml`）。
