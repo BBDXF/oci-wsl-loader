@@ -84,15 +84,18 @@ sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --ephemeral \
 
 ### Shell 直达 guest（像 `wsl -d` 一样）
 
-想直接进某个系统的 shell，用 `boot-wsl shell`——**如果实例已在跑就附加进去，没跑就启动并保持交互**，不用重新 boot：
+想直接进某个系统的 shell，用 `omloader shell <镜像>`（别名 `s`）——**如果实例已在跑就附加进去，没跑就启动并保持交互**，不用重新 boot：
 
 ```bash
-# 附加到已在运行的实例（或启动它并停在里面）
-sudo omloader.bin boot-wsl shell --image ubuntu-wsl
+# 附加到已在运行的实例（或启动它并停在里面）——和 `wsl -d` 一样一条命令直达
+sudo omloader.bin shell ubuntu-wsl
 # 同镜像多实例：指定 index
-sudo omloader.bin boot-wsl shell --image ubuntu-wsl --index 1
+sudo omloader.bin s ubuntu-wsl --index 1
+# 完整写法（= boot-wsl shell）
+sudo omloader.bin boot-wsl shell --image ubuntu-wsl
 ```
 
+- `omloader shell <image>` 是 `boot-wsl shell` 的简短入口，行为一致：`shell ubuntu` 或 `shell --image ubuntu` 都行（位置参数直接当镜像名，贴 WSL 生态）。
 - 通过 `systemd-machined` 找机器 Leader PID，再 `nsenter --mount --uts --ipc --pid` 进入 guest 的命名空间——busybox 和 systemd guest 都适用（`machinectl shell` 只对 systemd guest 有效）。
 - 与"并发限制"不同，shell 附加**不占用新 loop 设备**，也不影响快照锁（实例已锁，退出后自然释放）。
 
