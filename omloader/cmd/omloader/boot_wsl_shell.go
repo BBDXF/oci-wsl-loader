@@ -8,7 +8,42 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"omloader/internal/config"
 )
+
+// preflightBootWSL checks the host prerequisites that boot-wsl and boot-wsl shell
+// depend on, and returns a friendly error naming what is missing. It verifies the
+// nspawn/nsenter/machinectl binaries exist and that the image's squashfs base is
+// present and readable, so the user gets a clear message before a boot attempt
+// fails deep in the mount/nspawn path.
+func preflightBootWSL(nspawnBin string, imageDir string) error {
+	// Host binaries. On the WSL host these come from systemd-container
+	// (systemd-nspawn, machinectl) and util-linux (nsenter). nspawn is needed to
+	// boot; nsenter/machinectl are needed for `boot-wsl shell` attach.
+	for bin, hint := range map[string]string{
+		"systemd-nspawn": "systemd-nspawn is missing. Install it on the WSL host, e.g. 'sudo pacman -S systemd-container' (Arch) or 'sudo apt install systemd-container' (Debian/Ubuntu).",
+		"nsenter":        "nsenter is missing (part of util-linux). boot-wsl shell needs it to enter a running guest.",
+		"machinectl":     "machinectl is missing (part of systemd-container). boot-wsl shell uses it to find a running guest.",
+	} {
+		if _, err := exec.LookPath(bin); err != nil {
+			return fmt.Errorf("%s\n  %s", hint, bin)
+		}
+	}
+	// The image must be present and its squashfs base readable before boot, so a
+	// stale/partial copy fails early with a clear message instead of a mount
+	// error ("no such file or directory") after overlay setup.
+	base := filepath.Join(imageDir, "base.squashfs")
+	if fi, err := os.Stat(base); err != nil {
+		return fmt.Errorf("image base is missing or unreadable: %s\n  Make sure the image was pulled/imported completely (try 'omloader import' or re-pull).", base)
+	} else if fi.IsDir() {
+		return fmt.Errorf("image base is a directory, expected a squashfs file: %s", base)
+	}
+	if _, err := os.Stat(filepath.Join(imageDir, "image.yaml")); err != nil {
+		return fmt.Errorf("image.yaml is missing: %s (not a valid omloader image)", filepath.Join(imageDir, "image.yaml"))
+	}
+	return nil
+}
 
 // runBootWSLShell implements `omloader boot-wsl shell [--image NAME] [--index N]`.
 //
@@ -36,6 +71,20 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	}
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
 		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+	}
+
+	// Resolve images-root (needed for the image-dir preflight) and check the host
+	// tools / image integrity up front, so a stale or missing guest is reported
+	// clearly instead of failing mid-attach or mid-boot.
+	if *ir == "" {
+		if g, err := config.Load(*cfg, ""); err == nil {
+			*ir = g.Config.Storage.Images.Path
+		}
+	}
+	if *nspawn != "echo" {
+		if err := preflightBootWSL(*nspawn, filepath.Join(*ir, *image)); err != nil {
+			return fail(err)
+		}
 	}
 
 	inst := ""

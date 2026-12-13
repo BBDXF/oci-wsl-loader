@@ -65,7 +65,7 @@ func run(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && (args[0] == "version" || args[0] == "--version") {
 		return runVersion(args[1:], out, errw)
 	}
-	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "boot-wsl" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd") {
+	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "boot-wsl" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd" && args[0] != "doctor") {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
@@ -86,6 +86,12 @@ func run(args []string, out, errw io.Writer) int {
 	}
 	if args[0] == "boot-wsl" && len(args) > 1 && args[1] == "shell" {
 		return runBootWSLShell(args[2:], out, errw)
+	}
+	if args[0] == "boot-wsl" && len(args) > 1 && args[1] == "list" {
+		return runBootWSLList(out, errw)
+	}
+	if args[0] == "doctor" {
+		return runDoctor(args[1:], out, errw)
 	}
 	if args[0] == "boot-wsl" {
 		return runBootWSL(args[1:], out, errw)

@@ -70,6 +70,11 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	if res.Image.Snapshots.Mode != "overlayfs" {
 		return fail(fmt.Errorf("boot-wsl requires overlayfs snapshot mode (image uses %q)", res.Image.Snapshots.Mode))
 	}
+	if *nspawn != "echo" { // preflight checks the real host tools; skip in dry-print mode
+		if err := preflightBootWSL(*nspawn, dir); err != nil {
+			return fail(err)
+		}
+	}
 
 	ini, skipInit, err := boot.ResolveInit(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, *image, dir,
 		*acceptDefaults || kernelArg("omloader.init") == "accept", *dry)
@@ -85,6 +90,13 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	inst := ""
 	if *index > 0 {
 		inst = fmt.Sprintf("-%d", *index)
+	}
+	// Parallel instances of the same image must isolate their COW write layer.
+	// --index is the explicit parallel-intent flag; without --ephemeral every
+	// instance shares the image's current write layer and two writers will
+	// corrupt it. Warn loudly instead of letting them damage the snapshot.
+	if *index > 0 && !*eph {
+		fmt.Fprintln(errw, "warning: --index N runs a parallel instance of the same image; add --ephemeral so it gets its own write layer, or the shared COW layer may be corrupted by concurrent writers")
 	}
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
 		Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
