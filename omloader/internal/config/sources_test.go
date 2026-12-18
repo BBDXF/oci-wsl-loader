@@ -28,9 +28,18 @@ func TestBuiltinSources(t *testing.T) {
 	if c.DefaultSource != "lxc-images" {
 		t.Fatal(c.DefaultSource)
 	}
-	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images", "dockerhub"} {
+	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images"} {
 		if !c.Sources[n].IsEnabled() {
 			t.Fatalf("missing built-in source %s", n)
+		}
+	}
+	// Docker Hub stays defined (a user sources.yaml can re-enable it) but is hidden by default.
+	if d, ok := c.Sources["dockerhub"]; !ok || d.IsEnabled() {
+		t.Fatalf("dockerhub must be built in and disabled by default: %+v", d)
+	}
+	for _, n := range c.SourceNames() {
+		if n == "dockerhub" {
+			t.Fatal("dockerhub listed by default")
 		}
 	}
 	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "cernet,nju,tuna" {

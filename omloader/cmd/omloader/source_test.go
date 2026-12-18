@@ -27,6 +27,7 @@ func TestSourceListTestRefAndUserSourcesFile(t *testing.T) {
 	os.WriteFile(filepath.Join(d, "sources.yaml"), []byte(`default_source: mint
 sources:
   lxd-images: {enabled: false}
+  dockerhub: {enabled: true} # hidden in the built-in catalog; a user file brings it back
   mint:
     title: Corp Mint catalog
     type: simplestreams

@@ -74,6 +74,7 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 
 ## 限制
 
+- **只支持系统镜像**：LXD / 完整系统 rootfs（有自己的 init）。Docker Hub 应用容器镜像（单进程、靠 entrypoint、需端口映射）不在范围内，默认隐藏；引擎里的 `pull docker:` 代码仍保留，在自己的 `sources.yaml` 里把 `dockerhub` 设为 `enabled: true` 可恢复（需自备 `crane`，实验性）。
 - **共享 WSL 内核**：guest 用 WSL 内核，需要自定义内核 / 内核隔离的场景不支持（那是 KVM 二期方向）。
 - **启动需 root**：管理（拉取/快照/TUI）免 root；启动 guest（挂载 + nspawn）需 root。
 - **无 GPU / 桌面加速**：跑 WSLg 桌面需在 guest 内自行复刻 Mesa D3D12 图形栈。

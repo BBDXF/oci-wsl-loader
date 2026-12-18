@@ -79,7 +79,10 @@ sources:
         region: cn
   # Docker Hub (EXPERIMENTAL, experimental.oci_images). omloader has no registry client: these entries feed `omloader source test`
   # and `omloader source ref IMAGE` (prints the image reference rewritten for the chosen proxy, for skopeo/crane on a host).
+  # Hidden by default (enabled: false): oci-wsl-loader boots full LXD system images, not single-application Docker images; the
+  # registry client (crane) is not shipped in the WSL distro. Set `enabled: true` for dockerhub in your own sources.yaml to bring it back.
   dockerhub:
+    enabled: false
     title: Docker Hub
     type: oci-registry
     url: registry-1.docker.io
