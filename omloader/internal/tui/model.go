@@ -106,7 +106,9 @@ type Model struct {
 
 	store    StoreStatus
 	storeErr string
-	cleanSum []string // Storage page: usage summary lines of the cleanup candidates
+	inst     map[string][]InstanceRow // image -> parallel instances (rows under the image on the Images list)
+	isub     int                      // 0: the image row is selected; k>0: its k-th instance row
+	cleanSum []string                 // Storage page: usage summary lines of the cleanup candidates
 
 	netLines, settings []string
 	nsc, ssc           int

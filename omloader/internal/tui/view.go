@@ -150,6 +150,9 @@ func (m *Model) hint() string {
 	case ScrSettings:
 		return L.HintSettings
 	}
+	if m.Screen == ScrImages && m.isub > 0 {
+		return L.HintInstance
+	}
 	if m.Screen == ScrImages && len(m.images) > 0 && m.isel < len(m.images) && isKVM(m.images[m.isel]) && m.kvmSvc() != nil {
 		return L.KVM.HintImages
 	}
@@ -263,10 +266,27 @@ func (m *Model) drawImages(c *Canvas) {
 		}
 		return
 	}
-	m.putPos(c, m.H-2, m.isel, len(m.images))
+	fl := m.flat()
+	m.putPos(c, m.H-2, m.flatIndex(), len(fl))
 	vis := m.bh() - 1
-	for i := 0; i < vis && m.itop+i < len(m.images); i++ {
-		im := m.images[m.itop+i]
+	for i := 0; i < vis && m.itop+i < len(fl); i++ {
+		fr := fl[m.itop+i]
+		im := m.images[fr.img]
+		sel := m.itop+i == m.flatIndex()
+		y := 2 + i
+		cell := func(t string, wd int, st Style) seg { return seg{pad(t, wd) + " ", st} }
+		if fr.sub > 0 {
+			in := m.inst[im.Name][fr.sub-1]
+			state, sst := "stopped", StDim
+			if in.Running {
+				state, sst = "running", StOK
+			}
+			m.putSegs(c, 0, y, w-1, []seg{
+				cell(trunc(m.instLabel(im.Name, in.Index, nw), nw), nw, StNormal), cell(state, 13, sst), cell(human(in.Size), 9, StFaint), cell("", 8, StNormal),
+				cell(fmt.Sprint(in.Snaps), 5, StNormal), cell("", 12, StCur), {"", StFaint},
+			}, sel)
+			continue
+		}
 		cur := im.Current
 		if cur == "" {
 			cur = L.BaseNode
@@ -282,18 +302,15 @@ func (m *Model) drawImages(c *Canvas) {
 		if im.Err != "" {
 			base = "ERROR"
 		}
-		sel := m.itop+i == m.isel
-		x := 0
-		y := 2 + i
-		cell := func(t string, wd int, st Style) seg { return seg{pad(t, wd) + " ", st} }
-		_ = x
 		m.putSegs(c, 0, y, w-1, []seg{
 			cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
 			cell(fmt.Sprint(im.Snaps), 5, StNormal), cell(trunc(cur, 12), 12, StCur), {used, StFaint},
 		}, sel)
 	}
-	m.drawScroll(c, w-1, 2, vis, len(m.images), m.itop)
-	if im := m.images[m.isel]; im.Err != "" {
+	m.drawScroll(c, w-1, 2, vis, len(fl), m.itop)
+	if im := m.images[m.isel]; m.isub > 0 {
+		// instance row: nothing extra
+	} else if im.Err != "" {
 		c.Put(1, m.H-3, trunc(im.Err, w-2), StErr)
 	} else if isKVM(im) {
 		c.Put(1, m.H-3, trunc(fmt.Sprintf(L.KVM.ImgLine, orDash(im.Profile), orDash(im.Firmware), human(im.Size)), w-2), StCur)
@@ -885,4 +902,18 @@ func shortVer(v string) string {
 		return v[:i]
 	}
 	return v
+}
+
+// instLabel is the name cell of an instance row: a tree branch, #N and (when the
+// column is wide enough) the instance's key <image>-N.
+func (m *Model) instLabel(image string, n, w int) string {
+	branch := "\u2514"
+	if m.Th.ASCII {
+		branch = "`-"
+	}
+	s := fmt.Sprintf("  %s #%d", branch, n)
+	if full := fmt.Sprintf("%s  %s-%d", s, image, n); strWidth(full) <= w {
+		return full
+	}
+	return s
 }

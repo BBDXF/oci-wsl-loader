@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 )
 
@@ -61,85 +60,16 @@ func (m *Model) runningOfImage(image string) []RunningInstance {
 	return running
 }
 
-// instanceSet is every parallel instance index (>=1) of image: running ones plus
-// those that exist on disk (durable trees of instances shut down earlier).
-func (m *Model) instanceSet(image string) (idx []int, running map[int]bool) {
-	running = map[int]bool{}
-	seen := map[int]bool{}
-	for _, x := range m.runningOfImage(image) {
-		if x.Index > 0 {
-			running[x.Index], seen[x.Index] = true, true
-		}
-	}
-	if st, ok := m.Svc.(InstanceStore); ok {
-		for _, n := range st.KnownInstances(image) {
-			seen[n] = true
-		}
-	}
-	for n := range seen {
-		idx = append(idx, n)
-	}
-	sort.Ints(idx)
-	return idx, running
-}
-
-// openImageOrInstances is the Images-list detail action (`o`/right): show the
-// image's snapshot tree, or, when parallel instances exist (running or kept on
-// disk), let the user pick which one to open or boot. Each parallel instance
-// (index N) has its own durable snapshot tree keyed "<image>-N".
-func (m *Model) openImageOrInstances(image string) {
-	idx, running := m.instanceSet(image)
-	if len(idx) == 0 {
-		m.OpenImage(image) // index 0 (single/canonical) — current behavior
-		return
-	}
-	items := []string{"base image: snapshots"}
-	type act struct {
-		n    int
-		boot bool
-	}
-	acts := []act{{0, false}}
-	for _, n := range idx {
-		state := "stopped"
-		if running[n] {
-			state = "running"
-		}
-		items = append(items, fmt.Sprintf("instance #%d (%s): snapshots", n, state))
-		acts = append(acts, act{n, false})
-		if running[n] {
-			items = append(items, fmt.Sprintf("instance #%d: attach", n))
-		} else {
-			items = append(items, fmt.Sprintf("instance #%d: boot", n))
-		}
-		acts = append(acts, act{n, true})
-	}
-	items = append(items, L.Cancel)
-	m.menu("Instances of "+image, items, func(i int) {
-		if i < 0 || i >= len(acts) {
-			return // cancel
-		}
-		a := acts[i]
-		switch {
-		case a.n == 0:
-			m.OpenImage(image)
-		case !a.boot:
-			m.OpenImage(fmt.Sprintf("%s-%d", image, a.n))
-		case running[a.n]:
-			m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Index: a.n}}, true
-		default:
-			m.bootNowIndex(image, a.n, "current", false)
-		}
-	})
-}
-
 // newInstance boots a fresh parallel instance of the image at the next unused
 // index (running or kept on disk). Its filesystem layer and snapshot tree are its
 // own and durable.
 func (m *Model) newInstance(image string, _ []RunningInstance) {
-	idx, _ := m.instanceSet(image)
 	next := 1 // instance 0 is the canonical one; parallel instances start at 1
-	if len(idx) > 0 {
-		next = idx[len(idx)-1] + 1
+	for _, in := range m.inst[image] {
+		next = max(next, in.Index+1)
+	}
+	for _, x := range m.runningOfImage(image) {
+		next = max(next, x.Index+1)
 	}
 	m.bootNowIndex(image, next, "current", false)
 }
@@ -418,8 +348,8 @@ func (m *Model) selectLast() {
 	img, _ := lb.LastBoot()
 	for i, im := range m.images {
 		if im.Name == img {
-			m.isel = i
-			m.itop = keepVisible(i, 0, m.bodyRows()-1)
+			m.isel, m.isub = i, 0
+			m.itop = keepVisible(m.flatIndex(), 0, m.bodyRows()-1)
 			return
 		}
 	}

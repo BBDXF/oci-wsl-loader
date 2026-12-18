@@ -940,3 +940,33 @@ func (s *realSvc) CleanupRemove(it tui.CleanItem, withData bool) error {
 }
 
 var _ tui.Cleaner = (*realSvc)(nil)
+
+// Instances implements tui.InstanceInfoer: the parallel instances (index >= 1) of
+// an image, running or kept on disk, with their snapshot-tree size and snapshots.
+func (s *realSvc) Instances(image string) []tui.InstanceRow {
+	idx := map[int]bool{}
+	for _, n := range s.KnownInstances(image) {
+		idx[n] = true
+	}
+	live := map[int]bool{}
+	if ri, err := s.RunningInstances(); err == nil {
+		for _, x := range ri {
+			if x.Image == image && x.Index > 0 {
+				idx[x.Index], live[x.Index] = true, true
+			}
+		}
+	}
+	var out []tui.InstanceRow
+	for n := range idx {
+		key := boot.SnapKey(image, n)
+		row := tui.InstanceRow{Index: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key))}
+		if st, err := snapmgr.Open(s.snapRoot, key, false); err == nil {
+			row.Snaps = len(st.Tree.Labels())
+		}
+		out = append(out, row)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
+	return out
+}
+
+var _ tui.InstanceInfoer = (*realSvc)(nil)

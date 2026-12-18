@@ -234,11 +234,19 @@ func (m *Model) RefreshImages() {
 	if m.isel < 0 {
 		m.isel = 0
 	}
+	m.loadInstances()
 }
 
 func (m *Model) imagesKey(k Key, act string) {
-	m.isel = moveSel(act, m.isel, len(m.images), m.bodyRows())
-	m.itop = keepVisible(m.isel, m.itop, m.bodyRows()-1)
+	fl := m.flat()
+	if i := moveSel(act, m.flatIndex(), len(fl), m.bodyRows()); len(fl) > 0 {
+		m.setFlat(i)
+	}
+	m.itop = keepVisible(m.flatIndex(), m.itop, m.bodyRows()-1)
+	if m.isub > 0 {
+		m.instanceKey(k, act)
+		return
+	}
 	switch {
 	case act == "select":
 		if len(m.images) > 0 {
@@ -246,7 +254,7 @@ func (m *Model) imagesKey(k Key, act string) {
 		}
 	case k.Rune == 'o' && k.Name == "" || k.Name == "right":
 		if len(m.images) > 0 {
-			m.openImageOrInstances(m.images[m.isel].Name)
+			m.OpenImage(m.images[m.isel].Name)
 		}
 	case k.Rune == 'n' && k.Name == "":
 		if len(m.images) > 0 {

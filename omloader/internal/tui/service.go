@@ -155,6 +155,21 @@ type Cleaner interface {
 	CleanupRemove(it CleanItem, withData bool) error
 }
 
+// InstanceRow is one parallel instance (index >= 1) of an image, shown under the
+// image on the Images list.
+type InstanceRow struct {
+	Index   int
+	Running bool
+	Size    int64 // bytes of its snapshot tree / write layers
+	Snaps   int   // snapshots in its tree
+}
+
+// InstanceInfoer is the optional capability to list the parallel instances of an
+// image (running or kept on disk) with their state and size.
+type InstanceInfoer interface {
+	Instances(image string) []InstanceRow
+}
+
 // InstanceStore is the optional capability to list the parallel instances an
 // image already has on disk (each with its own durable snapshot tree), whether
 // or not they are running right now.
