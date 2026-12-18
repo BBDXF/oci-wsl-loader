@@ -203,7 +203,7 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 			spec.Init = append(append([]string{}, img.Runtime.Entrypoint...), img.Runtime.Cmd...)
 		}
 	} else {
-		applied, err := Adapt(AdaptInput{Root: o.NewRoot, Image: o.Image, Runtime: rtc, KeepHostname: keepHost, Init: o.Init, SkipInit: o.SkipInit, Hints: o.Hints, Busybox: o.Busybox, ResolvConf: o.ResolvConf, Warn: warn})
+		applied, err := Adapt(AdaptInput{Root: o.NewRoot, Image: o.Image, Runtime: rtc, KeepHostname: keepHost, Init: o.Init, SkipInit: o.SkipInit, Hints: o.Hints, Busybox: o.Busybox, ResolvConf: o.ResolvConf, Container: o.Container, Warn: warn})
 		if err != nil {
 			return fail(fmt.Errorf("firstboot adapter: %w", err))
 		}

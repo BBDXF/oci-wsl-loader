@@ -274,7 +274,7 @@ func adaptUI(in AdaptInput, warn io.Writer, sysd, hasBB bool) error {
 
 	// autologin for busybox-init guests (Alpine): the inittab getty lines for tty1/ttyS0/console get `-n -l /.omloader/autologin`
 	if flavour == "busybox" {
-		if err := adaptBusyboxAutologin(root, rt, user, warn); err != nil {
+		if err := adaptBusyboxAutologin(root, rt, user, in.Container, warn); err != nil {
 			return err
 		}
 	}
@@ -396,36 +396,43 @@ const inittabBackup = "/etc/inittab.omloader-orig"
 
 var gettyRe = regexp.MustCompile(`(getty)(\s)`)
 
+// vtGettyRe matches an active inittab line that starts a getty on a virtual terminal (tty1..tty63).
+var vtGettyRe = regexp.MustCompile(`^[^#:]*:[^:]*:[a-z]+:.*getty\b.*\btty[0-9]+\b`)
+
 // adaptBusyboxAutologin rewrites the getty lines of a busybox /etc/inittab (original kept in inittabBackup, restored first so
 // the result only depends on the current config).
-func adaptBusyboxAutologin(root string, rt config.Runtime, user string, warn io.Writer) error {
+func adaptBusyboxAutologin(root string, rt config.Runtime, user string, container bool, warn io.Writer) error {
 	if orig, ok := readGuest(root, inittabBackup); ok {
 		if err := guestWriteKeep(root, "/etc/inittab", orig, 0o644, -1); err != nil {
 			return err
 		}
 	}
-	if !rt.AutologinOn() {
-		return nil
-	}
 	s, ok := readGuest(root, "/etc/inittab")
-	if !ok {
+	if !ok || (!rt.AutologinOn() && !container) {
 		return nil
 	}
-	if findLine(LoadAccounts(root).Passwd, user) < 0 {
+	if rt.AutologinOn() && findLine(LoadAccounts(root).Passwd, user) < 0 {
 		fmt.Fprintf(warn, "warning: runtime.autologin_user %q does not exist in the guest\n", user)
 	}
 	var out []string
-	changed := false
+	changed, autologin := false, false
 	for _, l := range strings.Split(s, "\n") {
 		t := strings.TrimSpace(l)
-		if !strings.HasPrefix(t, "#") && strings.Contains(t, "getty") && (strings.Contains(t, "tty1") || strings.Contains(t, "ttyS0") || strings.HasSuffix(t, " console")) && !strings.Contains(t, ".omloader/autologin") {
-			l = gettyRe.ReplaceAllString(l, "${1} -n -l /.omloader/autologin${2}")
+		switch {
+		case container && vtGettyRe.MatchString(t):
+			// a container has no virtual terminals: its console is /dev/console (the "console" getty line)
+			l = "# omloader (container, no /dev/ttyN): " + l
 			changed = true
+		case rt.AutologinOn() && !strings.HasPrefix(t, "#") && strings.Contains(t, "getty") && (strings.Contains(t, "tty1") || strings.Contains(t, "ttyS0") || strings.HasSuffix(t, " console")) && !strings.Contains(t, ".omloader/autologin"):
+			l = gettyRe.ReplaceAllString(l, "${1} -n -l /.omloader/autologin${2}")
+			changed, autologin = true, true
 		}
 		out = append(out, l)
 	}
-	if !changed {
+	if rt.AutologinOn() && !autologin {
 		fmt.Fprintln(warn, "warning: runtime.autologin: no tty1/ttyS0/console getty line found in /etc/inittab; autologin skipped")
+	}
+	if !changed {
 		return nil
 	}
 	if !guestExists(root, inittabBackup) {
@@ -433,8 +440,10 @@ func adaptBusyboxAutologin(root string, rt config.Runtime, user string, warn io.
 			return err
 		}
 	}
-	if err := guestWrite(root, guestHelperDir+"/autologin", []byte("#!/bin/sh\nexec /bin/login -f "+user+"\n"), 0o755); err != nil {
-		return err
+	if autologin {
+		if err := guestWrite(root, guestHelperDir+"/autologin", []byte("#!/bin/sh\nexec /bin/login -f "+user+"\n"), 0o755); err != nil {
+			return err
+		}
 	}
 	return guestWriteKeep(root, "/etc/inittab", strings.Join(out, "\n"), 0o644, -1)
 }

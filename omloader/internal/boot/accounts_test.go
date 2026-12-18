@@ -420,3 +420,46 @@ func TestAdaptMasksFirstbootOnReapply(t *testing.T) {
 		t.Errorf("firstboot mask missing after reapply: %q %v", tgt, err)
 	}
 }
+
+// TestAdaptBusyboxContainerNoVTGetty: in a container (WSL/nspawn) there is no
+// /dev/ttyN, so Alpine's tty1..tty4 getty lines would respawn forever with
+// "can't open /dev/ttyN". They are commented out; the console getty stays (with
+// autologin) and ttyS lines are left alone. Without Container nothing changes.
+func TestAdaptBusyboxContainerNoVTGetty(t *testing.T) {
+	const tab = "::sysinit:/sbin/openrc sysinit\n::respawn:/sbin/getty 38400 console\ntty1::respawn:/sbin/getty 38400 tty1\ntty2::respawn:/sbin/getty 38400 tty2\ntty4::respawn:/sbin/getty 38400 tty4\nttyS0::respawn:/sbin/getty -L 0 ttyS0 vt100\n"
+	build := func(container bool, autologin bool) string {
+		r := accRoot(t)
+		for rel, data := range map[string]string{"/bin/busybox": "x", "/sbin/init": "x", "/etc/inittab": tab} {
+			if err := guestWrite(r, rel, []byte(data), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		in := AdaptInput{Root: r, Image: "c", Busybox: "/bin/true", Container: container, Runtime: config.Runtime{Network: "none", Autologin: boolp(autologin), AutologinUser: "root"}}
+		if _, err := Adapt(in); err != nil {
+			t.Fatal(err)
+		}
+		// second adaptation (config unchanged) must be stable
+		if _, err := Adapt(in); err != nil {
+			t.Fatal(err)
+		}
+		it, _ := readGuest(r, "/etc/inittab")
+		return it
+	}
+	for _, auto := range []bool{true, false} {
+		it := build(true, auto)
+		for _, l := range strings.Split(it, "\n") {
+			if strings.HasPrefix(l, "tty") && !strings.HasPrefix(l, "ttyS0") {
+				t.Errorf("autologin=%v: active VT getty left: %q", auto, l)
+			}
+		}
+		if !strings.Contains(it, "# omloader (container, no /dev/ttyN): tty1::respawn") || !strings.Contains(it, "ttyS0::respawn") {
+			t.Errorf("autologin=%v: inittab:\n%s", auto, it)
+		}
+		if auto && !strings.Contains(it, "getty -n -l /.omloader/autologin 38400 console") {
+			t.Errorf("console getty lost autologin:\n%s", it)
+		}
+	}
+	if it := build(false, false); !strings.Contains(it, "\ntty1::respawn:/sbin/getty 38400 tty1\n") {
+		t.Errorf("bare metal must keep the VT gettys:\n%s", it)
+	}
+}

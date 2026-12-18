@@ -135,7 +135,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	}
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
 		Image: *image, Index: *index, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
-		DryRun: *dry, NoKexec: true, Ephemeral: *eph, RO: *ro, NoInject: true,
+		DryRun: *dry, NoKexec: true, Container: true, Ephemeral: *eph, RO: *ro, NoInject: true,
 		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw,
 		NewRoot:    filepath.Join("/newroot", *image+inst),
 		RunDir:     filepath.Join("/run/omloader", *image+inst),

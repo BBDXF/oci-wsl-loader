@@ -38,6 +38,9 @@ type AdaptInput struct {
 	Init     *InitState
 	SkipInit bool
 	Hints    ImageHints
+	// Container: the guest runs in a container (systemd-nspawn on WSL), where only /dev/console and ptys exist
+	// (no /dev/ttyN): VT getty lines of a busybox-init inittab would respawn forever with "can't open /dev/ttyN".
+	Container bool
 }
 
 // walkInRoot resolves p inside root like ResolveInRoot but creates missing
@@ -214,7 +217,7 @@ func Adapt(in AdaptInput) (bool, error) {
 		warn = io.Discard
 	}
 	first := !guestExists(in.Root, AdaptMarker)
-	want := uiConfigHash(in.Runtime, in.KeepHostname, in.Init)
+	want := uiConfigHash(in.Runtime, in.KeepHostname, in.Init, in.Container)
 	sysd := isSystemd(in.Root)
 	// The systemd-firstboot mask is idempotent and cheap, and must land on an
 	// existing snapshot too (not only on the first boot): apply it before the
@@ -255,17 +258,18 @@ func Adapt(in AdaptInput) (bool, error) {
 }
 
 // uiConfigHash fingerprints the runtime keys handled by adaptUI.
-func uiConfigHash(rt config.Runtime, keepHost bool, ini *InitState) string {
+func uiConfigHash(rt config.Runtime, keepHost bool, ini *InitState, container bool) string {
 	host := rt.Hostname
 	if keepHost {
 		host = "\x00keep"
 	}
 	v := struct {
-		V    int
-		RT   config.Runtime
-		Init string
-	}{7, config.Runtime{Hostname: host, Autologin: rt.Autologin, AutologinUser: rt.AutologinUser, Users: rt.Users, RootPasswordHash: rt.RootPasswordHash,
-		RootPassword: rt.RootPassword, Shell: rt.ShellMode(), ShutdownSync: rt.ShutdownSync}, ""}
+		V         int
+		RT        config.Runtime
+		Init      string
+		Container bool
+	}{8, config.Runtime{Hostname: host, Autologin: rt.Autologin, AutologinUser: rt.AutologinUser, Users: rt.Users, RootPasswordHash: rt.RootPasswordHash,
+		RootPassword: rt.RootPassword, Shell: rt.ShellMode(), ShutdownSync: rt.ShutdownSync}, "", container}
 	if ini != nil {
 		v.Init = ini.Hash()
 	}

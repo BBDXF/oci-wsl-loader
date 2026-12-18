@@ -39,6 +39,7 @@ type Options struct {
 	SnapRoot   string
 	DryRun     bool
 	NoKexec    bool
+	Container  bool // guest runs in a container (WSL: systemd-nspawn): no /dev/ttyN
 	RO         bool // --snapshot base: mount the base read-only instead of an ephemeral child
 	NoInject   bool // do not append the guest-assemble initrd
 
