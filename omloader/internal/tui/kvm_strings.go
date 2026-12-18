@@ -26,7 +26,7 @@ type KVMStrings struct {
 
 func englishKVM() KVMStrings {
 	return KVMStrings{
-		MenuKVM: "KVM screen (add-on, doctor, plan, ports)...", HintImages: "Enter:boot  o:snapshots  Space/m:menu  e:ephemeral  K:KVM  r:refresh  ?:help",
+		MenuKVM: "KVM screen (add-on, doctor, plan, ports)...", HintImages: "Enter:boot  o:snapshots  Space/m:menu  K:KVM  r:refresh  ?:help",
 		Title: "KVM", PortsTitle: "VM ports",
 		HintKVM:    "a:add-on attach/detach  p:VM ports  n:next image  r:refresh  Esc:back  ?:help",
 		HintPorts:  "a:assign  o:opt-out  x:remove  r:refresh  Esc:back  ?:help",

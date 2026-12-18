@@ -248,10 +248,6 @@ func (m *Model) imagesKey(k Key, act string) {
 		if len(m.images) > 0 {
 			m.openImageOrInstances(m.images[m.isel].Name)
 		}
-	case k.Rune == 'e' && k.Name == "":
-		if len(m.images) > 0 {
-			m.bootNow(m.images[m.isel].Name, "current", true)
-		}
 	case k.Rune == 'n' && k.Name == "":
 		if len(m.images) > 0 {
 			name := m.images[m.isel].Name
@@ -419,8 +415,6 @@ func (m *Model) detailKey(k Key, act string) {
 		m.enterRow(row)
 	case r == ' ' || r == 'm' || k.Name == "menu":
 		m.rowMenu(row)
-	case r == 'e':
-		m.ephemeralKey(row)
 	case r == 's' || r == 'c':
 		m.snapshotKey()
 	case r == 'r':

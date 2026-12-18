@@ -33,4 +33,4 @@
                                                                              │
                                                                              │
 
- Enter:boot  Space/m:menu  e:ephemeral  s:snapshot  r:revert  d:delete  ?:help
+ Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help

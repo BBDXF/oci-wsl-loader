@@ -27,4 +27,4 @@
  c  parent=a  created=2026-01-03T10:00:00Z  size=0 B
  tags:
  note:
- Enter:boot  Space/m:menu  e:ephemeral  s:snapshot  r:revert  d:delete  ?:help
+ Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help

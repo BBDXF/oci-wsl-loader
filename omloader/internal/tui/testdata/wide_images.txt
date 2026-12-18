@@ -33,4 +33,4 @@ deb                                                     lxd-vm        2.0 GiB   
 
 
                                                                                                                    1/2
- Enter:boot  n:new  o:snapshots  Space/m:menu  e:ephemeral  S:shell  ?:help
+ Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help

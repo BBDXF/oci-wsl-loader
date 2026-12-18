@@ -312,18 +312,6 @@ func (m *Model) revertKey(row TreeRow) {
 	})
 }
 
-// ephemeralKey is `e`: boot the selected state on a throwaway layer (nothing is kept).
-func (m *Model) ephemeralKey(row TreeRow) {
-	switch {
-	case row.IsBase:
-		m.bootNow(m.image, "base", true)
-	case row.Node.Live || row.Node.Ephemeral || snapLabel(row) == "":
-		m.bootNow(m.image, "current", true)
-	default:
-		m.bootNow(m.image, snapLabel(row), true)
-	}
-}
-
 // snapshotKey is `s`: one prompt, the label (default snap-YYYYMMDD-HHMM; Enter accepts).
 func (m *Model) snapshotKey() {
 	defer func() { m.dlg.Replace = true }()
@@ -349,13 +337,13 @@ func (m *Model) imageMenu() {
 		return
 	}
 	img := m.images[m.isel].Name
-	items := []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.MenuBootBB, L.Cancel}
+	items := []string{L.MenuBootCurrent, L.MenuOpenTree, L.MenuPreview, L.MenuBootBB, L.Cancel}
 	if isKVM(m.images[m.isel]) && m.kvmSvc() != nil { // no busybox shell for a VM; the KVM screen instead
-		items = []string{L.MenuBootCurrent, L.MenuBootThrow, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
+		items = []string{L.MenuBootCurrent, L.MenuOpenTree, L.MenuPreview, L.KVM.MenuKVM, L.Cancel}
 	}
-	kvm := items[4] == L.KVM.MenuKVM
+	kvm := items[3] == L.KVM.MenuKVM
 	m.menu(img, items, func(i int) {
-		if i == 4 && kvm {
+		if i == 3 && kvm {
 			m.openKVM()
 			return
 		}
@@ -363,12 +351,10 @@ func (m *Model) imageMenu() {
 		case 0:
 			m.bootNow(img, "current", false)
 		case 1:
-			m.bootNow(img, "current", true)
-		case 2:
 			m.OpenImage(img)
-		case 3:
+		case 2:
 			m.dryRun(img, "current", false)
-		case 4:
+		case 3:
 			m.bootBB(img, "current")
 		}
 	})
@@ -390,7 +376,6 @@ func (m *Model) rowMenu(row TreeRow) {
 	case label != "":
 		add(fmt.Sprintf(L.MenuBootSelROFmt, label), func() { m.bootNow(m.image, label, true) })
 	}
-	add(L.MenuBootThrow, func() { m.bootNow(m.image, "current", true) })
 	add(L.MenuPreview, func() { m.dryRun(m.image, "current", false) })
 	if row.IsBase || label != "" {
 		add(L.MenuRevert, func() { m.revertKey(row) })

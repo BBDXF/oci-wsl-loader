@@ -77,12 +77,6 @@ func TestKVMImageListMarker(t *testing.T) {
 func TestKVMBootFlowLikeOthers(t *testing.T) {
 	m, _ := newKVM(t)
 	m.Update(R('G'))
-	m.Update(R('e'))
-	if !m.Done() || m.Result().Kind != ResBoot || m.Result().Boot.Image != "win11" || !m.Result().Boot.Ephemeral {
-		t.Fatalf("%+v", m.Result())
-	}
-	m, _ = newKVM(t)
-	m.Update(R('G'))
 	m.Update(R('o')) // snapshot tree -> base read-only via the menu
 	if m.Screen != ScrDetail {
 		t.Fatal("tree")
@@ -107,9 +101,9 @@ func TestKVMImageMenuHasKVMNoBusybox(t *testing.T) {
 	if !strings.Contains(s, "KVM screen") || strings.Contains(s, "busybox") {
 		t.Fatalf("menu:\n%s", s)
 	}
-	m.Update(R('5'))
+	m.Update(R('4'))
 	if m.Screen != ScrKVM {
-		t.Fatal("menu 5 opens KVM")
+		t.Fatal("menu 4 opens KVM")
 	}
 }
 

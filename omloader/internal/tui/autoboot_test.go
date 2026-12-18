@@ -159,7 +159,7 @@ func TestBootWithBusyboxShell(t *testing.T) {
 	m, _ := newModel(t, true)
 	m.Update(R(' ')) // image menu
 	mustHave(t, m, "Boot with the busybox shell (this boot only)")
-	for i := 0; i < 4; i++ {
+	for i := 0; i < 3; i++ {
 		m.Update(N("down"))
 	}
 	m.Update(N("enter"))
