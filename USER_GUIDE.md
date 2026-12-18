@@ -198,7 +198,7 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 
 把本地的 rootfs（如 `wsl --export` 出的 tar）导入成快照模型。**官方发行版直接在线拉取即可（Pull 界面的 `wsl-distros` 源）**，本地导入用于自己定制过的发行版：
 
-- **TUI**：Pull 界面来源列表按 **`i`**，填 tar 路径 + 镜像名。发行版里访问不到 Windows 磁盘（`automount=false`），先在 PowerShell 里 `wsl --export <发行版> x.tar`，再把 tar 复制到 `\\wsl$\oci-wsl-loader\omloader\`（发行版内是 `/omloader/`），表单里填 `/omloader/x.tar`。
+- **TUI**：Pull 界面来源列表按 **`i`**，填 tar 路径 + 镜像名。发行版默认挂载了 Windows 磁盘（`/mnt/c` 等），所以先在 PowerShell 里 `wsl --export <发行版> C:\tmp\x.tar`，表单里直接填 `/mnt/c/tmp/x.tar` 即可。（guest 在自己的挂载命名空间里，**看不到** `/mnt/c`，除非显式绑定。）若你关掉了 automount（`/etc/wsl.conf` 里 `[automount] enabled=false`），则把 tar 复制到 `\\wsl$\oci-wsl-loader\omloader\`，填 `/omloader/x.tar`。
 - **CLI**：`omloader import wsl ROOTFS.tar --name <镜像名> --out <images-root>`（走同一套清洗 + squashfs 流程）。
 
 这样 WSL 官方 Ubuntu / Debian 也能享受只读 base + COW 快照 + 并行实例。

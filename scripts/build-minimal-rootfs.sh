@@ -261,7 +261,9 @@ mkdir -p "$STAGE/omloader"/{images,snapshots,data,cache}
 # launchers pass --images-root/--snap-root/--data-root explicitly (the same values as
 # configs/defaults.yaml). A config file would only duplicate them.
 
-# WSL: no systemd (we own the console), automount off (we manage mounts ourselves).
+# WSL: no systemd (we own the console). Windows drives are auto-mounted at /mnt/c (default WSL behaviour): the loader can then
+# import a rootfs tar straight from C:\, and start Windows programs through interop. Guests run in their own mount namespace
+# and do NOT see /mnt/c unless a Windows folder is bound into them explicitly.
 # The TUI is launched from /root/.profile on login (below), not from [boot] command
 # (that would run detached at VM boot with no TTY).
 cat > "$STAGE/etc/wsl.conf" <<EOF
@@ -269,7 +271,7 @@ cat > "$STAGE/etc/wsl.conf" <<EOF
 systemd=false
 
 [automount]
-enabled=false
+enabled=true
 
 [interop]
 enabled=true
