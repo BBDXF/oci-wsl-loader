@@ -141,7 +141,7 @@ func TestLayout80x24(t *testing.T) {
 	m.Update(R('o'))
 	check("detail")
 	want := []string{
-		"oci wsl loader  [1:Images] ",
+		"OCI WSL Loader  [1:Images] ",
 		"alpine  type=lxd-container  mode=overlayfs  live on=b  snapshots=3",
 	}
 	for _, w := range want {

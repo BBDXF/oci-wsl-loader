@@ -71,7 +71,7 @@ var L = English()
 // English returns the default (English) strings.
 func English() Strings {
 	return Strings{
-		AppName: "oci wsl loader",
+		AppName: "OCI WSL Loader",
 		Tabs:    []string{"Images", "Pull", "Storage", "Network", "Settings"},
 
 		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help",
