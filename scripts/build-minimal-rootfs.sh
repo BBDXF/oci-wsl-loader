@@ -269,15 +269,24 @@ printf 'oci-wsl-loader\n' > "$STAGE/etc/hostname"
 # boot-to-TUI launcher: on login into the distro, run the omloader TUI; if it
 # quits, drop to a shell.
 cat > "$STAGE/root/.profile" <<'EOF'
-# oci-wsl-loader: boot straight into the omloader TUI (fall back to a shell on quit).
+# oci-wsl-loader: boot straight into the omloader TUI. A clean quit (rc 0, the
+# 'q' exit) ends the WSL session; the TUI's shell entry (rc 10) and a crash
+# drop to an interactive shell instead, so there is always a way back in.
 # Add /usr/sbin + busybox dirs so the bundled systemd-nspawn and coreutils
 # are found by the WSL boot adapter and the console shell.
 export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
 if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
     /usr/local/bin/omloader tui --images-root /omloader/images \
         --snap-root /omloader/snapshots --data-root /omloader/data
+    rc=$?
     echo
-    echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
+    if [ "$rc" = 0 ]; then
+        exit 0
+    elif [ "$rc" = 10 ]; then
+        echo "(omloader shell. Run 'omloader tui' again anytime; 'exit' leaves the session.)"
+    else
+        echo "(omloader TUI exited rc=$rc; dropping to a shell. Run 'omloader tui' again anytime.)"
+    fi
 fi
 EOF
 chmod 700 "$STAGE/root"
@@ -288,13 +297,22 @@ chmod 600 "$STAGE/root/.profile"
 # /etc/profile so it always runs on login, guarded by a tty check so non-interactive
 # `wsl -d distro -e cmd` invocations do not launch the TUI.
 cat > "$STAGE/etc/profile" <<'EOF'
-# oci-wsl-loader: boot straight into the omloader TUI (fall back to a shell on quit).
+# oci-wsl-loader: boot straight into the omloader TUI. A clean quit (rc 0, the
+# 'q' exit) ends the WSL session; the TUI's shell entry (rc 10) and a crash
+# drop to an interactive shell instead, so there is always a way back in.
 export PATH="/usr/sbin:/sbin:/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:$PATH"
 if [ -t 0 ] && [ -x /usr/local/bin/omloader ]; then
     /usr/local/bin/omloader tui --images-root /omloader/images \
         --snap-root /omloader/snapshots --data-root /omloader/data
+    rc=$?
     echo
-    echo "(omloader TUI closed; dropping to a shell. Run 'omloader tui' again anytime.)"
+    if [ "$rc" = 0 ]; then
+        exit 0
+    elif [ "$rc" = 10 ]; then
+        echo "(omloader shell. Run 'omloader tui' again anytime; 'exit' leaves the session.)"
+    else
+        echo "(omloader TUI exited rc=$rc; dropping to a shell. Run 'omloader tui' again anytime.)"
+    fi
 fi
 EOF
 chmod 644 "$STAGE/etc/profile"

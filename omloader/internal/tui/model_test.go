@@ -580,7 +580,7 @@ func TestStorageNetSettings(t *testing.T) {
 func TestShellRebootPower(t *testing.T) {
 	m, _ := newModel(t, true)
 	m.Update(N("esc"))
-	mustHave(t, m, "open the shell")
+	mustHave(t, m, "ends the session")
 	m.Update(N("esc"))
 	if m.Done() {
 		t.Fatal("cancelled")
@@ -589,6 +589,14 @@ func TestShellRebootPower(t *testing.T) {
 	m.Update(N("enter"))
 	if m.Result().Kind != ResShell {
 		t.Fatal("shell")
+	}
+	// Q quits the loader outright: the launcher closes the session on rc 0.
+	m, _ = newModel(t, true)
+	m.Update(R('Q'))
+	mustHave(t, m, "ends the session")
+	m.Update(N("enter"))
+	if m.Result().Kind != ResQuit {
+		t.Fatalf("%+v", m.Result())
 	}
 	m, _ = newModel(t, true)
 	m.Update(R('P'))

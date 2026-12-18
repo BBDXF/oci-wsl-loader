@@ -13,6 +13,7 @@ type Strings struct {
 	ColUsed                                                                                                         string
 	BaseNode, CurrentMark, Frozen, Leaf, Ephemeral, NoLayer                                                         string
 	QuitTitle, QuitText                                                                                             string
+	QuitSessionTitle, QuitSessionText                                                                               string
 	PowerTitle, PowerReboot, PowerOff, PowerRebooting, PowerBusy                                                    string
 	BootTitle, BootCurrent, BootSelected, BootThrowaway, BootBase                                                   string
 	BootConfirm, BootPreview, BootStarting                                                                          string
@@ -93,7 +94,8 @@ func English() Strings {
 		ColName: "NAME", ColType: "TYPE", ColSize: "SIZE", ColBase: "BASE", ColSnaps: "SNAPS", ColCurrent: "LIVE ON", ColUsed: "LAST USED",
 		BaseNode: "base", CurrentMark: "*", Frozen: "frozen", Leaf: "leaf", Ephemeral: "ephemeral", NoLayer: "NO-LAYER",
 
-		QuitTitle: "Leave the TUI", QuitText: "Leave the TUI and open the shell? (Exiting the shell shows the TUI again.)",
+		QuitTitle: "Leave the TUI", QuitText: "Leave the TUI and open the shell? (Run 'omloader tui' to open it again.)",
+		QuitSessionTitle: "Quit omloader", QuitSessionText: "Quit omloader? This ends the session (the terminal closes).",
 		PowerTitle: "Power", PowerReboot: "Reboot", PowerOff: "Power off", PowerRebooting: "Shutting down...", PowerBusy: "an operation is still running",
 
 		BootTitle: "Boot", BootCurrent: "Continue current (your live state)", BootSelected: "selected snapshot, read-only (ephemeral)",
@@ -142,7 +144,7 @@ func English() Strings {
 				"1-5 / Tab / Shift+Tab   switch tab (Images Pull Storage Network Settings)",
 				"Up/Down j/k  PgUp/PgDn  Home/End   move in lists (position shown as n/total, scroll bar on the right)",
 				"Enter select / ok     Esc back / cancel (Left/Backspace where Right drilled in)     ?  or F1  this help     Ctrl+L redraw",
-				"S shell (exit the shell to return)     P reboot / power off     q or Esc on the first screen: leave",
+				"S shell (run 'omloader tui' to return)     P reboot / power off     q / Q / Esc on the first screen: quit the loader (closes the session)",
 				"Ctrl+C cancels a running operation; it never quits the TUI.",
 				"Header row: loader version, snapshot store free space, images size, network (IP / offline).",
 				"Bottom bar: the keys valid right now.  Boot hands over to the booted system.",
@@ -151,7 +153,7 @@ func English() Strings {
 				"Enter       boot the image at once (continues current, no confirmation)",
 				"o / Right   open the snapshot tree (Left, h, Backspace, Esc: back)   e  boot a throwaway copy (ephemeral)",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
-				"S shell, P power, 1-5 tabs, q / Esc leave.  The image booted last is preselected (boot.remember_last).",
+				"S shell, P power, 1-5 tabs, q / Esc quit.  The image booted last is preselected (boot.remember_last).",
 			}},
 			{"Image detail (snapshot tree)", []string{
 				"Enter on current     boot it at once, no confirmation (also on the snapshot the live state sits on)",

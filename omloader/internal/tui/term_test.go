@@ -152,11 +152,11 @@ func TestTerminalPTYLinuxConsole(t *testing.T) {
 	master.Write([]byte("\x1b")) // lone ESC: back to the images list after the timeout
 	waitFor("OCI Metal Loader")
 	master.Write([]byte("\x1b"))
-	waitFor("open the shell")
+	waitFor("ends the session")
 	master.Write([]byte("\r"))
 	select {
 	case r := <-resc:
-		if r.Kind != ResShell {
+		if r.Kind != ResQuit {
 			t.Fatalf("result %+v", r)
 		}
 	case <-time.After(3 * time.Second):
@@ -218,11 +218,11 @@ func TestTerminalPTYLiveSearch(t *testing.T) {
 		master.Write([]byte("\x1b"))
 		time.Sleep(250 * time.Millisecond)
 	}
-	waitFor("open the shell")
+	waitFor("ends the session")
 	master.Write([]byte("\r"))
 	select {
 	case r := <-resc:
-		if r.Kind != ResShell {
+		if r.Kind != ResQuit {
 			t.Fatalf("result %+v", r)
 		}
 	case <-time.After(3 * time.Second):

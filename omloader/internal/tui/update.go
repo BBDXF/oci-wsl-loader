@@ -66,6 +66,9 @@ func (m *Model) Update(k Key) {
 		case 'S':
 			m.shellConfirm()
 			return
+		case 'Q':
+			m.quitSession()
+			return
 		}
 	}
 	if act == "next" || act == "prev" {
@@ -124,6 +127,13 @@ func (m *Model) gotoTab(s Screen) {
 
 func (m *Model) shellConfirm() {
 	m.confirm(L.QuitTitle, false, []string{L.QuitText}, func() { m.res, m.done = Result{Kind: ResShell}, true })
+}
+
+// quitSession ends the loader outright: the launcher (the WSL profile,
+// tui-launch.sh) treats rc 0 as "quit" and closes the terminal session instead
+// of dropping to a shell.
+func (m *Model) quitSession() {
+	m.confirm(L.QuitSessionTitle, false, []string{L.QuitSessionText}, func() { m.res, m.done = Result{Kind: ResQuit}, true })
 }
 
 func (m *Model) powerMenu() {
@@ -250,7 +260,7 @@ func (m *Model) imagesKey(k Key, act string) {
 		m.RefreshImages()
 		m.say(L.Refreshed)
 	case act == "back" || k.Rune == 'q':
-		m.shellConfirm()
+		m.quitSession()
 	}
 }
 
