@@ -1,4 +1,4 @@
- OCI Metal Loader   1:Images  2:Pull  3:Storage [4:Network] 5:Settings    ASCII
+ oci wsl loader   1:Images  2:Pull  3:Storage [4:Network] 5:Settings      ASCII
  omloader v9.9  |  store 3.0 GiB free / 8.0 GiB (store-file)  |  net 10.0.0.5
  network status + source probes  [finished]
  elapsed 0:00

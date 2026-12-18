@@ -150,7 +150,7 @@ func TestTerminalPTYLinuxConsole(t *testing.T) {
 	waitFor("verify alpine: OK")
 	master.Write([]byte("\r"))
 	master.Write([]byte("\x1b")) // lone ESC: back to the images list after the timeout
-	waitFor("OCI Metal Loader")
+	waitFor("oci wsl loader")
 	master.Write([]byte("\x1b"))
 	waitFor("ends the session")
 	master.Write([]byte("\r"))
