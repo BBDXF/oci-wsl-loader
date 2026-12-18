@@ -131,3 +131,19 @@ func (c *Cache) GC(maxBytes int64) ([]Entry, error) {
 	}
 	return removed, nil
 }
+
+// Clear removes every cache entry (blobs, metadata and partial downloads) and
+// returns the removed ones. Unlike GC(0), which only drops stale partials.
+func (c *Cache) Clear() ([]Entry, error) {
+	es, err := c.List()
+	if err != nil {
+		return nil, err
+	}
+	var removed []Entry
+	for _, e := range es {
+		if os.Remove(e.Path) == nil {
+			removed = append(removed, e)
+		}
+	}
+	return removed, nil
+}

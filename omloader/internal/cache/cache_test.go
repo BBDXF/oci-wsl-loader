@@ -34,3 +34,20 @@ func TestGC(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestClearRemovesEverything(t *testing.T) {
+	c := &Cache{Dir: t.TempDir()}
+	a := strings.Repeat("a", 64)
+	os.MkdirAll(c.Part(a)[:len(c.Part(a))-70], 0o755)
+	os.WriteFile(c.Part(a), make([]byte, 100), 0o644)
+	if err := c.Commit(c.Part(a), a); err != nil {
+		t.Fatal(err)
+	}
+	c.PutMeta("k", []byte("v"))
+	if rm, err := c.Clear(); err != nil || len(rm) != 2 {
+		t.Fatalf("%v %v", rm, err)
+	}
+	if es, _ := c.List(); len(es) != 0 {
+		t.Fatalf("left: %+v", es)
+	}
+}

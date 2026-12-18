@@ -247,7 +247,7 @@ func (c cleaner) removeEntry(e cleanEntry, withData bool) error {
 		if err != nil {
 			return err
 		}
-		_, err = (&cache.Cache{Dir: cfg.Cache.Path}).GC(0)
+		_, err = (&cache.Cache{Dir: cfg.Cache.Path}).Clear()
 		return err
 	}
 	return fmt.Errorf("unknown cleanup kind %q", e.Kind)
