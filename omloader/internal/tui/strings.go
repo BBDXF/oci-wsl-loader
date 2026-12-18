@@ -78,7 +78,7 @@ func English() Strings {
 		HintInstance: "Enter:boot/attach  o:snapshots  d:delete  n:new instance  a:shell  ?:help",
 		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help",
 		HintDetail:   "Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help",
-		HintPull:     "Enter:load catalog  m:mirror  t:test  /:search  r:reload  Tab:tabs  Esc:back  ?:help",
+		HintPull:     "Enter:catalog  m:mirror  t:test  i:import file  /:search  r:reload  Esc:back  ?:help",
 		HintStorage:  "c:create/grow store file  x:cleanup  r:refresh  1-5:tabs  ?:help",
 		HintNet:      "r:refresh  t:test sources  1-5:tabs  ?:help",
 		HintSettings: "Up/Down:scroll  1-5:tabs  ?:help",

@@ -640,6 +640,17 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	if err != nil {
 		return nil, err
 	}
+	if isWSLSource(c, source) {
+		ds, sizes, err := wslCatalog(ctx, fe, "amd64")
+		if err != nil {
+			return nil, err
+		}
+		out := make([]tui.CatalogItem, 0, len(ds))
+		for i, d := range ds {
+			out = append(out, tui.CatalogItem{OS: strings.ToLower(d.Family), Release: d.Name, Variant: "wsl", Arch: d.Arch, Kind: "container", Version: wslVersion(d), Size: sizes[i]})
+		}
+		return out, nil
+	}
 	cat, err := fe.Catalog(ctx)
 	if err != nil {
 		return nil, err
@@ -655,6 +666,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 }
 
 func (s *realSvc) DefaultPullName(it tui.CatalogItem) string {
+	if it.Variant == "wsl" { // WSL distro: Release is its wsl name (Ubuntu-24.04)
+		return wslImageName(it.Release)
+	}
 	n := strings.ToLower(it.OS + "-" + it.Release)
 	if it.Variant != "default" {
 		n += "-" + it.Variant

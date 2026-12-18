@@ -171,6 +171,20 @@ if [ -n "$NSPAWN" ]; then
     install -m755 "$UNSHARE" "$STAGE/bin/unshare"
     echo "bundled: util-linux unshare ($UNSHARE) -> /bin/unshare"
   fi
+
+  # mksquashfs (squashfs-tools): importing a WSL distro rootfs (pull from the wsl-distros
+  # source, or `omloader import wsl`) packages the extracted tree as the read-only
+  # base.squashfs. Carry it with its shared-library closure.
+  MKSQ="$(command -v mksquashfs || true)"
+  if [ -n "$MKSQ" ]; then
+    install -Dm755 "$MKSQ" "$STAGE/usr/sbin/mksquashfs"
+    for lib in $(ldd "$MKSQ" 2>/dev/null | awk '$2=="=>" && $3 ~ /^\// {print $3}'); do
+      bundle_dep "$lib"
+    done
+    echo "bundled: mksquashfs ($MKSQ) -> /usr/sbin/mksquashfs"
+  else
+    echo "WARNING: mksquashfs not found on the build host (apt install squashfs-tools / pacman -S squashfs-tools): importing WSL rootfs images will fail in the distro"
+  fi
 else
   echo "WARNING: systemd-nspawn not found on host; guest boots in this distro will fail"
 fi

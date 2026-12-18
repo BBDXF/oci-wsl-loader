@@ -62,9 +62,22 @@ wsl -d oci-wsl-loader    # 登录后直达 TUI
 
 ### Pull 界面（拉取/导入）
 
-在线拉取发行版镜像；在来源列表按 **`i`** 可导入本地 `wsl --export` 的 rootfs tar。
+在线拉取发行版镜像：来源列表里选一个源（`m` 切换镜像、`t` 测速），**Enter** 载入目录，`/` 搜索，Enter 拉取。
 
-> **最佳实践**：`o` 打开快照视图时，若该镜像有多个实例在跑会先弹选择器——选 "base image" 看镜像本体快照，选某个 `instance #N` 则管理**那个实例**自己的快照树。这样"每个实例各自的快照"在 TUI 里一目了然。
+内置来源：
+
+| 来源 | 内容 |
+|------|------|
+| `lxc-images` | linuxcontainers.org 社区镜像（默认） |
+| `ubuntu-releases` / `ubuntu-daily` | Ubuntu 官方云镜像 |
+| `lxd-images` | LXD 官方镜像 |
+| **`wsl-distros`** | **WSL 官方发行版 rootfs**：微软 `wsl --list --online` 的同一份目录（Ubuntu 20.04–26.04、Debian、Kali、Arch、Fedora、openSUSE、SUSE、AlmaLinux、RLC+ 等），拉取后得到名为 `wsl-<名字>` 的镜像 |
+
+`wsl-distros` 的目录来自 `microsoft/WSL` 仓库的 `DistributionInfo.json`（可用 `jsdelivr` 镜像加速目录本身）；rootfs 压缩包（`.wsl`，gzip/xz tar）始终从各发行版官方地址下载并做 sha256 校验，再清洗 WSL 专有文件、打成只读 base。命令行：`omloader images list --source wsl-distros`、`omloader pull wsl-distros:ubuntu/Ubuntu-24.04/wsl`。
+
+在来源列表按 **`i`** 可导入本地 `wsl --export` 的 rootfs tar（见“导入本地 rootfs”）。
+
+> **实例与快照**：Images 列表里每个 base image 下面缩进列出它的实例（`#0`、`#1`……）。选中实例行按 `o` 打开**那个实例**自己的快照树；base image 行只是模板，按 Enter 新建实例。
 
 ---
 
@@ -183,9 +196,9 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 
 ## 导入本地 rootfs
 
-把 WSL 官方发行版（`wsl --export` 出的 tar）导入成快照模型：
+把本地的 rootfs（如 `wsl --export` 出的 tar）导入成快照模型。**官方发行版直接在线拉取即可（Pull 界面的 `wsl-distros` 源）**，本地导入用于自己定制过的发行版：
 
-- **TUI**：Pull 界面来源列表按 **`i`**，填 tar 路径 + 镜像名。
+- **TUI**：Pull 界面来源列表按 **`i`**，填 tar 路径 + 镜像名。发行版里访问不到 Windows 磁盘（`automount=false`），先在 PowerShell 里 `wsl --export <发行版> x.tar`，再把 tar 复制到 `\\wsl$\oci-wsl-loader\omloader\`（发行版内是 `/omloader/`），表单里填 `/omloader/x.tar`。
 - **CLI**：`omloader import wsl ROOTFS.tar --name <镜像名> --out <images-root>`（走同一套清洗 + squashfs 流程）。
 
 这样 WSL 官方 Ubuntu / Debian 也能享受只读 base + COW 快照 + 并行实例。

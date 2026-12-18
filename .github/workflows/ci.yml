@@ -26,10 +26,10 @@ jobs:
         working-directory: omloader
         run: CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader
 
-      - name: Install systemd-container (bundle nspawn into the distro rootfs)
+      - name: Install systemd-container + squashfs-tools (bundled into the distro rootfs)
         run: |
           sudo apt-get update
-          sudo apt-get install -y systemd-container
+          sudo apt-get install -y systemd-container squashfs-tools
 
       - name: Build minimal rootfs (oci-wsl-loader distro tarball)
         run: sudo bash scripts/build-minimal-rootfs.sh

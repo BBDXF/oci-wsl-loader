@@ -174,7 +174,11 @@ func runImages(args []string, out, errw io.Writer) int {
 	}
 	name := defaultSource(c, *srcn)
 	f, err := newMirrorFetcher(c, name, *mirn, *off, errw)
-	if err == nil {
+	if err == nil && isWSLSource(c, name) {
+		if err = listWSL(c, f, name, query, *arch, out); err == nil {
+			return 0
+		}
+	} else if err == nil {
 		var cat *simplestreams.Catalog
 		ctx, cancel := ctxTimeout()
 		defer cancel()
@@ -290,6 +294,12 @@ func runPull(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	src = defaultSource(c, src)
+	if isWSLSource(c, src) {
+		if *vm {
+			return fail(fmt.Errorf("WSL distro sources have no VM images"))
+		}
+		return runPullWSL(c, wslPull{src: src, mirror: *mirn, release: rel, arch: *arch, name: *name, root: *dst, tmp: *tmp, offline: *off, force: *force}, out, errw)
+	}
 	f, err := newMirrorFetcher(c, src, *mirn, *off, errw)
 	if err != nil {
 		return fail(err)
@@ -432,7 +442,7 @@ func runSource(args []string, out, errw io.Writer) int {
 		fmt.Fprintf(out, "source %s (%s, mirror=%s):\n", n, usable, sel)
 		var probes []fetch.Probe
 		switch s.Type {
-		case "simplestreams", "http":
+		case "simplestreams", "http", "wsl-distros":
 			f, err := newMirrorFetcher(c, n, *mirn, *off, errw)
 			if err != nil {
 				fmt.Fprintf(out, "    %v\n", err)

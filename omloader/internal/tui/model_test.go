@@ -354,7 +354,7 @@ func TestHeaderAndBars(t *testing.T) {
 		t.Fatalf("images bar: %q", l[23])
 	}
 	m.Update(R('2'))
-	if !strings.Contains(m.View().Lines()[23], "Enter:load catalog") {
+	if !strings.Contains(m.View().Lines()[23], "Enter:catalog") {
 		t.Fatal("pull bar")
 	}
 	m.Update(N("enter"))

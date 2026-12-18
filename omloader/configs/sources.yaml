@@ -77,6 +77,20 @@ sources:
         title: CERNET unified entry (redirects to the nearest university mirror)
         url: https://mirrors.cernet.edu.cn/ubuntu-cloud-images/daily
         region: cn
+  # Official WSL distribution rootfs archives (Ubuntu, Debian, Kali, Arch, Fedora, openSUSE, AlmaLinux, ...): Microsoft's catalog
+  # microsoft/WSL distributions/DistributionInfo.json (the list behind `wsl --list --online`). Each entry is a ".wsl" rootfs tar
+  # (gzip/xz) with its sha256, hosted by the distributor; pulling one imports it as a read-only base image named wsl-<name>.
+  # The mirror only supplies the small catalog document; the archives are always downloaded from the distributor and sha256-checked.
+  wsl-distros:
+    title: WSL distributions (Microsoft catalog)
+    type: wsl-distros
+    url: https://raw.githubusercontent.com/microsoft/WSL/master/distributions
+    mirror: official
+    servers:
+      jsdelivr:
+        title: jsDelivr CDN (GitHub mirror)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
   # Docker Hub (EXPERIMENTAL, experimental.oci_images). omloader has no registry client: these entries feed `omloader source test`
   # and `omloader source ref IMAGE` (prints the image reference rewritten for the chosen proxy, for skopeo/crane on a host).
   # Hidden by default (enabled: false): oci-wsl-loader boots full LXD system images, not single-application Docker images; the

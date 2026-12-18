@@ -39,7 +39,7 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 
 - **独立系统启动**：容器/rootfs 挂成只读 base + overlayfs COW，nspawn 在共享 WSL 内核上启动 guest 自己的 init。
 - **快照与回滚**：COW 快照，回滚 = 删 COW 层，几秒还原。
-- **在线拉取**：simplestreams 拉真实发行版，sha256 校验；也能导入本地 `wsl --export` 的 rootfs。
+- **在线拉取**：simplestreams（linuxcontainers / Ubuntu）和 **WSL 官方发行版源**（微软 `wsl --list --online` 同一份目录：Ubuntu、Debian、Kali、Arch、Fedora、openSUSE、AlmaLinux 等）拉真实发行版，sha256 校验；也能导入本地 `wsl --export` 的 rootfs。
 - **多实例并行**：同一镜像按 `--index N` 开多个独立实例，各有挂载点与持久快照树。
 - **Shell 直达**：`omloader shell <镜像>`（别名 `s`）一条命令进入 guest shell，像 `wsl -d`。
 - **管理 TUI**：列表 / 快照树 / 拉取 / 多实例附加，都在一个界面完成。
