@@ -134,6 +134,7 @@ func Import(o Options) (string, error) {
 		}
 	}()
 	sq := filepath.Join(tmp, "base.squashfs")
+	fmt.Fprintf(o.Warn, "import: building image %s (%s) in %s\n", o.Name, o.Kind, dir)
 	var yml map[string]any
 	extra, err := ParseData(o.Data)
 	if err != nil {
@@ -186,8 +187,13 @@ func Import(o Options) (string, error) {
 		return "", err
 	}
 	ok = true
+	if st, err := os.Stat(filepath.Join(dir, baseName)); err == nil {
+		fmt.Fprintf(o.Warn, "import: wrote %s (%s, sha256 %s…); the image is read-only, guest changes go to snapshots\n", filepath.Join(dir, baseName), sizeMiB(st.Size()), sum[:12])
+	}
 	return dir, nil
 }
+
+func sizeMiB(n int64) string { return fmt.Sprintf("%.1f MiB", float64(n)/1048576) }
 
 func baseYAML(o Options, typ string) map[string]any {
 	return map[string]any{
@@ -285,7 +291,7 @@ func importLXD(o Options, sq string) (map[string]any, error) {
 			return nil, err
 		}
 		// e.g. no xz binary in the loader: the metadata is only used for an architecture sanity check
-		fmt.Fprintf(o.Warn, "warning: cannot read metadata from %s (%v); skipping the architecture check\n", filepath.Base(meta), err)
+		fmt.Fprintf(o.Warn, "warning: cannot read metadata from %s (%v); skipping the architecture check (the image itself is not affected)\n", filepath.Base(meta), err)
 		mb = []byte("{}")
 	}
 	var md struct {
@@ -332,13 +338,16 @@ func importWSL(o Options, sq string) (map[string]any, error) {
 	if err := os.MkdirAll(root, 0o755); err != nil {
 		return nil, err
 	}
+	fmt.Fprintf(o.Warn, "import: [1/3] extracting the rootfs archive (a large distro takes a minute or more)\n")
 	if _, err := o.Runner.Run("tar", "-xf", o.Path, "-C", root); err != nil {
 		return nil, fmt.Errorf("extract %s: %w", o.Path, err)
 	}
+	fmt.Fprintf(o.Warn, "import: [2/3] removing WSL-only files that must not reach the guest\n")
 	if err := cleanWSL(root, o.Warn); err != nil {
 		return nil, err
 	}
 	// directory-mode squashfs (uid/gid preserved from the extracted tree)
+	fmt.Fprintf(o.Warn, "import: [3/3] packing the read-only base image (mksquashfs, gzip; the slowest step)\n")
 	if _, err := o.Runner.Run("mksquashfs", root, sq, "-noappend", "-quiet", "-no-progress", "-comp", "gzip"); err != nil {
 		return nil, err
 	}
@@ -368,7 +377,7 @@ func cleanWSL(root string, warn io.Writer) error {
 			if err := os.RemoveAll(filepath.Join(root, n)); err != nil {
 				fmt.Fprintf(warn, "warning: cannot remove WSL reserved dir %s: %v\n", n, err)
 			} else {
-				fmt.Fprintf(warn, "removed WSL reserved dir %s\n", n)
+				fmt.Fprintf(warn, "import: removed WSL reserved dir %s (WSL-internal marker, not part of a distro)\n", n)
 			}
 		}
 	}
@@ -377,7 +386,7 @@ func cleanWSL(root string, warn io.Writer) error {
 		if err := os.Remove(p); err != nil {
 			fmt.Fprintf(warn, "warning: cannot remove %s: %v\n", p, err)
 		} else {
-			fmt.Fprintf(warn, "removed %s\n", "etc/wsl.conf")
+			fmt.Fprintf(warn, "import: removed /etc/wsl.conf (WSL-only config; the guest boots with its own init)\n")
 		}
 	}
 	return nil

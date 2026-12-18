@@ -5,10 +5,12 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"sync"
 	"time"
 
+	"omloader/internal/config"
 	"omloader/internal/wsldistro"
 )
 
@@ -70,30 +72,37 @@ func (f *Fetcher) BlobURL(ctx context.Context, url, sha string, size int64) (str
 		return "", fmt.Errorf("%s: missing/invalid sha256 in the catalog", url)
 	}
 	if f.Cache.Has(sha) {
+		f.infof("%s is already in the cache (sha256 %s…): no download needed", path.Base(url), sha[:12])
 		return f.Cache.Blob(sha), nil
 	}
 	if f.Offline {
 		return "", fmt.Errorf("%w: %s (sha256 %s)", ErrOffline, url, sha[:12])
 	}
-	var cands []string
+	type cand struct{ name, u string }
+	var cands []cand
 	seen := map[string]bool{}
 	for _, b := range f.order(ctx) {
 		if u := f.rewrite(b.Rel(url)); !seen[u] {
 			seen[u] = true
-			cands = append(cands, u)
+			cands = append(cands, cand{b.Name, u})
 		}
 	}
 	if u := f.rewrite(url); !seen[u] { // the official URL even when a mirror-only policy dropped it
 		if f.Cfg.MirrorPolicy.Strategy != "mirror-only" || len(cands) == 0 {
-			cands = append(cands, u)
+			cands = append(cands, cand{config.MirrorOfficial, u})
 		}
 	}
 	var last error
-	for _, u := range cands {
-		if last = f.download(ctx, u, sha, size); last == nil {
+	for i, c := range cands {
+		f.infof("downloading %s%s from %s (%s)", path.Base(c.u), sizeNote(size), c.name, hostOf(c.u))
+		if last = f.download(ctx, c.u, sha, size); last == nil {
 			return f.Cache.Blob(sha), nil
 		}
-		fmt.Fprintf(f.Warn, "warning: %v\n", last)
+		next := ""
+		if i+1 < len(cands) {
+			next = fmt.Sprintf("; no harm done: the same file is fetched from %s next", cands[i+1].name)
+		}
+		fmt.Fprintf(f.Warn, "warning: download from %s (%s) failed: %v%s\n", c.name, hostOf(c.u), last, next)
 	}
 	return "", last
 }

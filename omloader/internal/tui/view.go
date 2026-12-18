@@ -712,6 +712,9 @@ func (m *Model) drawOp(c *Canvas) {
 		c.Box(1, 3, m.W-2, 5, m.Th, pst)
 		c.Put(3, 4, trunc(mark+" "+verdict+"  "+L.OpElapsed+" "+clock(o.Elapsed(m.Now())), m.W-6), pst)
 		detail := L.OpSuccessText
+		if n := opWarnings(lines); err == nil && n > 0 {
+			detail = fmt.Sprintf(L.OpSuccessWarn, n)
+		}
 		if err != nil {
 			detail = err.Error()
 		}
@@ -743,11 +746,7 @@ func (m *Model) drawOp(c *Canvas) {
 	}
 	for i := top; i < bottom; i++ {
 		l := lines[i]
-		s := StNormal
-		if strings.HasPrefix(l, L.Error) {
-			s = StErr
-		}
-		c.Put(1, y0+i-top, trunc(l, m.W-3), s)
+		c.Put(1, y0+i-top, trunc(l, m.W-3), opLineStyle(l))
 	}
 	m.drawScroll(c, m.W-1, y0, vis, len(lines), top)
 }
@@ -933,4 +932,31 @@ func (m *Model) instLabel(image string, n, w int) string {
 		return full
 	}
 	return s
+}
+
+// opLineStyle colours an operation log line by its prefix: warnings yellow, errors red,
+// explanatory info/notes dim, the pull:/import: progress steps bold.
+func opLineStyle(l string) Style {
+	switch {
+	case strings.HasPrefix(l, L.Error), strings.HasPrefix(l, "error:"):
+		return StErr
+	case strings.HasPrefix(l, "warning:"):
+		return StWarn
+	case strings.HasPrefix(l, "info:"), strings.HasPrefix(l, "note:"):
+		return StDim
+	case strings.HasPrefix(l, "pull:"), strings.HasPrefix(l, "import:"):
+		return StBold
+	}
+	return StNormal
+}
+
+// opWarnings counts the "warning:" lines of an operation log.
+func opWarnings(lines []string) int {
+	n := 0
+	for _, l := range lines {
+		if strings.HasPrefix(l, "warning:") {
+			n++
+		}
+	}
+	return n
 }

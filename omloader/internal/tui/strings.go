@@ -50,7 +50,7 @@ type Strings struct {
 	NoticeReverted, RevertLose, RevertTip, RevertButtons, RevertSaveHelp, MenuTitle, MenuBootCurrent, MenuBootThrow string
 	MenuOpenTree, MenuPreview, MenuBootSelRO, MenuBootSelROFmt, MenuRevert, MenuSnapshot                            string
 	MenuTag, MenuNote, MenuDelete, MenuFlatten, MenuExport, MenuPrune, MenuVerify, MenuDetails                      string
-	InfoTitle, OpSuccessText, RetWhat, PosFmt, HelpHere                                                             string
+	InfoTitle, OpSuccessText, OpSuccessWarn, RetWhat, PosFmt, HelpHere                                              string
 	ASCIINote                                                                                                       string
 	TooSmall                                                                                                        string
 	MenuBootBB                                                                                                      string
@@ -214,7 +214,7 @@ func English() Strings {
 		MenuBootSelROFmt: "Boot snapshot %s read-only (ephemeral)", MenuRevert: "Revert to the selected state, do not boot", MenuSnapshot: "Create snapshot...",
 		MenuTag: "Tag...", MenuNote: "Note...", MenuDelete: "Delete snapshot...", MenuFlatten: "Flatten into a new image...", MenuExport: "Export...",
 		MenuPrune: "Prune / GC...", MenuVerify: "Verify...", MenuDetails: "Details",
-		InfoTitle: "Selected", OpSuccessText: "Completed without errors.", RetWhat: "Retention prune removes snapshots beyond keep_last / keep_tagged; the live state is kept.",
+		InfoTitle: "Selected", OpSuccessText: "Completed without errors.", OpSuccessWarn: "Completed, with %d warning(s): the yellow log lines (l) say whether each one matters.", RetWhat: "Retention prune removes snapshots beyond keep_last / keep_tagged; the live state is kept.",
 		ASCIINote: "ASCII",
 		TooSmall:  "Terminal too small (need 80x24)",
 		KVM:       englishKVM(),

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -39,6 +40,8 @@ type Fetcher struct {
 	Sleep   func(time.Duration)
 	// Mirror overrides sources.<name>.mirror (official | auto | server id); "" = use the configuration.
 	Mirror string
+	// Verbose narrates what the fetcher does (catalog source, download source, cache hits, retries) as "info:" lines on Warn.
+	Verbose bool
 
 	src    config.Source
 	mu     sync.Mutex
@@ -81,7 +84,7 @@ func (f *Fetcher) rewrite(u string) string {
 func (f *Fetcher) bases() []config.Base {
 	b, err := f.Cfg.SourceBases(f.Source, f.Mirror)
 	if err != nil {
-		fmt.Fprintf(f.Warn, "warning: %v\n", err)
+		fmt.Fprintf(f.Warn, "warning: %v; using the official server instead (the download itself is unaffected)\n", err)
 		b, _ = f.Cfg.SourceBases(f.Source, config.MirrorOfficial)
 	}
 	return b
@@ -222,10 +225,12 @@ func (f *Fetcher) MetaDoc(ctx context.Context, rel string) ([]byte, error) {
 		return cached, nil
 	}
 	if cerr == nil && f.Cfg.Cache.Offline == "auto" && age < ttl {
+		f.infof("catalog %s: using the cached copy (%s old, refreshed after %s)", rel, age.Round(time.Second), ttl)
 		return cached, nil
 	}
 	var last error
-	for bi, b := range f.order(ctx) {
+	bs := f.order(ctx)
+	for bi, b := range bs {
 		u := f.rewrite(join(b.URL, b.Rel(rel)))
 		var body []byte
 		for try := 0; try <= f.retries(); try++ {
@@ -241,17 +246,19 @@ func (f *Fetcher) MetaDoc(ctx context.Context, rel string) ([]byte, error) {
 			}
 		}
 		if last != nil {
-			fmt.Fprintf(f.Warn, "warning: %v\n", last)
+			fmt.Fprintf(f.Warn, "warning: %s server could not deliver %s: %v%s\n", b.Name, rel, last, nextHint(bs, bi, "the catalog is then read from"))
 			continue
 		}
 		if bi > 0 || b.URL != f.src.URL {
-			fmt.Fprintf(f.Warn, "warning: metadata %s came from mirror %s and is not signature-verified; downloads are still sha256-checked against it\n", rel, b.URL)
+			fmt.Fprintf(f.Warn, "note: catalog %s came from %s (%s); catalogs are not signature-verified, but every download is sha256-checked against them, so image integrity is not affected\n", rel, b.Name, hostOf(u))
+		} else {
+			f.infof("catalog %s loaded from %s (%s)", rel, b.Name, hostOf(u))
 		}
 		f.Cache.PutMeta(key, body)
 		return body, nil
 	}
 	if cerr == nil {
-		fmt.Fprintf(f.Warn, "warning: using cached %s (age %s) because every server failed: %v\n", rel, age.Round(time.Second), last)
+		fmt.Fprintf(f.Warn, "warning: every catalog server failed (%v); using the cached %s from %s ago, so the list may be out of date\n", last, rel, age.Round(time.Second))
 		return cached, nil
 	}
 	if last == nil {
@@ -285,18 +292,21 @@ func (f *Fetcher) Blob(ctx context.Context, rel, sha string, size int64) (string
 		return "", fmt.Errorf("%s: missing/invalid sha256 in the index", rel)
 	}
 	if f.Cache.Has(sha) {
+		f.infof("%s is already in the cache (sha256 %s…): no download needed", rel, sha[:12])
 		return f.Cache.Blob(sha), nil
 	}
 	if f.Offline {
 		return "", fmt.Errorf("%w: %s (sha256 %s)", ErrOffline, rel, sha[:12])
 	}
 	var last error
-	for _, b := range f.order(ctx) {
+	bs := f.order(ctx)
+	for bi, b := range bs {
 		u := f.rewrite(join(b.URL, b.Rel(rel)))
+		f.infof("downloading %s%s from %s (%s)", rel, sizeNote(size), b.Name, hostOf(u))
 		if last = f.download(ctx, u, sha, size); last == nil {
 			return f.Cache.Blob(sha), nil
 		}
-		fmt.Fprintf(f.Warn, "warning: %v\n", last)
+		fmt.Fprintf(f.Warn, "warning: download from %s (%s) failed: %v%s\n", b.Name, hostOf(u), last, nextHint(bs, bi, "the same file is fetched from"))
 	}
 	if last == nil {
 		last = errors.New("no server configured")
@@ -335,6 +345,7 @@ func (f *Fetcher) download(ctx context.Context, u, sha string, size int64) error
 	var last error
 	for try := 0; try <= f.retries(); try++ {
 		if try > 0 {
+			f.infof("retry %d/%d after: %v", try, f.retries(), last)
 			f.backoff(try)
 		}
 		last = f.attempt(ctx, u, part, size)
@@ -405,4 +416,33 @@ func (f *Fetcher) attempt(ctx context.Context, u, part string, size int64) error
 		return fmt.Errorf("%s: %w", u, err)
 	}
 	return nil
+}
+
+// infof logs a narration line when Verbose.
+func (f *Fetcher) infof(format string, a ...any) {
+	if f.Verbose {
+		fmt.Fprintf(f.Warn, "info: "+format+"\n", a...)
+	}
+}
+
+func hostOf(u string) string {
+	if p, err := url.Parse(u); err == nil && p.Host != "" {
+		return p.Host
+	}
+	return u
+}
+
+func sizeNote(n int64) string {
+	if n <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (%.1f MiB)", float64(n)/1048576)
+}
+
+// nextHint says what happens after server bs[i] failed: the next candidate is tried, or nothing is left.
+func nextHint(bs []config.Base, i int, what string) string {
+	if i+1 < len(bs) {
+		return fmt.Sprintf("; no harm done: %s %s next", what, bs[i+1].Name)
+	}
+	return ""
 }

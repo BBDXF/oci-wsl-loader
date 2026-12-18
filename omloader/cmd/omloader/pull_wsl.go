@@ -81,6 +81,8 @@ func runPullWSL(c *config.Config, o wslPull, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	fe.Verbose = true
+	fmt.Fprintf(out, "pull: source %s (WSL distribution catalog), mirror %s%s\n", o.src, mirrorLabel(fe), map[bool]string{true: ", offline (cache only)"}[fe.Offline])
 	ctx, cancel := ctxTimeout()
 	defer cancel()
 	ds, err := fe.WSLCatalog(ctx, o.arch)

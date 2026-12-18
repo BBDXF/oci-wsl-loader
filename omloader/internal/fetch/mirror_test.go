@@ -187,8 +187,16 @@ func TestBlobURLMirrorRewrite(t *testing.T) {
 	}
 	hits = nil
 	f = mk(deadURL() + "/mirror/") // dead mirror: falls back to the official URL
+	var log strings.Builder
+	f.Warn, f.Verbose = &log, true
 	if _, err := f.BlobURL(context.Background(), official, sum(payload), 0); err != nil {
 		t.Fatal(err)
+	}
+	// the log says where each download came from and that the failed mirror did no harm
+	for _, w := range []string{"info: downloading f.bin", "from m (", "warning: download from m (", "no harm done: the same file is fetched from official next", "from official ("} {
+		if !strings.Contains(log.String(), w) {
+			t.Errorf("log lacks %q:\n%s", w, log.String())
+		}
 	}
 	if len(hits) != 1 || hits[0] != "/official/f.bin" {
 		t.Fatalf("fallback to the official URL: %v", hits)

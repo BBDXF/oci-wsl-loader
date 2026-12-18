@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -239,7 +240,39 @@ func resolveImagesRoot(c *config.Config, flagVal string) string {
 	return c.Storage.Images.Path
 }
 
+// warnCount passes the log through and counts its "warning:" lines, so a successful pull can say how many there were.
+type warnCount struct {
+	w   io.Writer
+	n   int
+	buf []byte
+}
+
+func (c *warnCount) Write(p []byte) (int, error) {
+	c.buf = append(c.buf, p...)
+	for {
+		i := bytes.IndexByte(c.buf, '\n')
+		if i < 0 {
+			break
+		}
+		if bytes.HasPrefix(c.buf[:i], []byte("warning:")) {
+			c.n++
+		}
+		c.buf = c.buf[i+1:]
+	}
+	return c.w.Write(p)
+}
+
+// runPull pulls one image (see runPullCore) and ends a successful run with a one-line verdict on the warnings it logged.
 func runPull(args []string, out, errw io.Writer) int {
+	cw := &warnCount{w: errw}
+	rc := runPullCore(args, out, cw)
+	if rc == 0 && cw.n > 0 {
+		fmt.Fprintf(out, "pull: finished OK with %d warning(s): the \"warning:\" lines above are fallbacks or notes (the text says whether it matters); the download was sha256-verified before it was imported\n", cw.n)
+	}
+	return rc
+}
+
+func runPullCore(args []string, out, errw io.Writer) int {
 	fail := func(err error) int { fmt.Fprintln(errw, "error:", err); return 1 }
 	fs := flag.NewFlagSet("pull", flag.ContinueOnError)
 	fs.SetOutput(errw)
@@ -304,6 +337,8 @@ func runPull(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	f.Verbose = true
+	fmt.Fprintf(out, "pull: source %s, mirror %s%s\n", src, mirrorLabel(f), map[bool]string{true: ", offline (cache only)"}[f.Offline])
 	kind := "container"
 	if *vm {
 		kind = "vm"
@@ -697,4 +732,15 @@ func runNet(args []string, out, errw io.Writer) int {
 		cancel()
 	}
 	return 0
+}
+
+// mirrorLabel names the mirror a fetcher uses (the --mirror override, else the source's setting, else official).
+func mirrorLabel(f *fetch.Fetcher) string {
+	if f.Mirror != "" {
+		return f.Mirror
+	}
+	if m := f.Cfg.Sources[f.Source].Mirror; m != "" {
+		return m
+	}
+	return config.MirrorOfficial
 }
