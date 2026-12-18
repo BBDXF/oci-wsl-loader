@@ -120,3 +120,21 @@ func TestVMSpecWithWizard(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestVMDiskSize(t *testing.T) {
+	res := &config.Resolved{Image: &config.Image{}}
+	if got := vmDiskBytes(res, nil); got != 20<<30 {
+		t.Fatalf("default 20G: %d", got)
+	}
+	res.Config.GuestDefaults.VMRootSize = "40G"
+	if vmDiskBytes(res, nil) != 40<<30 {
+		t.Fatal("guest_defaults.vm_root_size")
+	}
+	res.Image.VMRootSize = "30G"
+	if v, own := vmRootSizeDefault(res); v != "30G" || !own {
+		t.Fatal("image.yaml wins")
+	}
+	if vmDiskBytes(res, &boot.InitState{VMDisk: "64G"}) != 64<<30 || vmDiskBytes(res, &boot.InitState{VMDisk: "keep"}) != 0 {
+		t.Fatal("the wizard's choice wins; keep = the image's own size")
+	}
+}

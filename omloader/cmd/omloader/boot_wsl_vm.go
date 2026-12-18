@@ -65,6 +65,20 @@ func readVMInfo(key string) (vmInfo, bool) {
 	return v, json.Unmarshal(b, &v) == nil
 }
 
+// vmDiskBytes is the virtual root disk size to give the first layer: the wizard's choice, else the configured default
+// (0 = keep the image's own size).
+func vmDiskBytes(res *config.Resolved, ini *boot.InitState) int64 {
+	v, _ := vmRootSizeDefault(res)
+	if ini != nil && ini.VMDisk != "" {
+		v = ini.VMDisk
+	}
+	n, err := config.ParseVMRootSize(v)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
 // vmSpecWith overlays the machine rows the first-boot wizard confirmed (memory, cpus, display) on the image's vm: block.
 func vmSpecWith(spec *config.VMSpec, ini *boot.InitState) *config.VMSpec {
 	if ini == nil || (ini.VMMemory == "" && ini.VMCPUs == "" && ini.VMDisplay == "") {
@@ -231,10 +245,6 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	if b.dry {
 		st.Tree = st.Tree.Clone() // plan only
 	}
-	id, err := planVMLayer(st, b.snap, b.eph, !b.dry)
-	if err != nil {
-		return fail(err)
-	}
 	// first-boot wizard (the same init.json the containers use) -> cloud-init seed + the desktop password
 	ini, skipInit, err := boot.ResolveInit(&b.res.Config, vmHints(b.res), b.image, b.imageDir, b.accept, b.dry)
 	if err != nil {
@@ -243,6 +253,11 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	var seed *wslvm.Seed
 	if ini != nil && !skipInit {
 		seed = vmSeed(b.res, ini, b.image, b.index, key)
+	}
+	st.DiskSize = vmDiskBytes(b.res, ini)
+	id, err := planVMLayer(st, b.snap, b.eph, !b.dry)
+	if err != nil {
+		return fail(err)
 	}
 	pass := vmPassword(b.res, ini)
 	spec := vmSpecWith(b.res.Image.VM, ini)

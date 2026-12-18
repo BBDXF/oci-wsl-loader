@@ -2,10 +2,12 @@ package snapmgr
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -69,12 +71,33 @@ func (s *Store) createQcow2Layer(n string) error {
 	}
 	dst := s.qcow2Path(n)
 	// qemu-img resolves a relative -b against the new file's directory, not the cwd
-	out, err := QemuImg("create", "-f", "qcow2", "-b", rel, "-F", bfmt, dst)
+	args := []string{"create", "-f", "qcow2", "-b", rel, "-F", bfmt, dst}
+	if parent == "" && s.DiskSize > 0 { // only the first layer can be larger; deeper layers inherit their parent's size
+		if vs := baseVirtualSize(s.BaseFile); vs > 0 && s.DiskSize > vs {
+			args = append(args, strconv.FormatInt(s.DiskSize, 10))
+		}
+	}
+	out, err := QemuImg(args...)
 	if err != nil {
 		os.Remove(dst)
 		return fmt.Errorf("qemu-img create %s: %v: %s", filepath.Base(dst), err, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// baseVirtualSize is the virtual size (bytes) of a disk image (0 when unknown).
+func baseVirtualSize(p string) int64 {
+	out, err := QemuImg("info", "--output=json", p)
+	if err != nil {
+		return 0
+	}
+	var v struct {
+		Size int64 `json:"virtual-size"`
+	}
+	if json.Unmarshal(out, &v) != nil {
+		return 0
+	}
+	return v.Size
 }
 
 // LiveFile is the qcow2 file QEMU opens for the live node (Mode qcow2-chain).

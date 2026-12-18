@@ -179,12 +179,15 @@ func TestInitVMRows(t *testing.T) {
 	if a.Hash() != st.Hash() {
 		t.Fatal("the machine size must not change the identity hash (cloud-init would re-run)")
 	}
-	for _, bad := range []InitState{{VMMemory: "12"}, {VMMemory: "64M"}, {VMCPUs: "0"}, {VMCPUs: "x"}, {VMDisplay: "rdp"}} {
+	for _, bad := range []InitState{{VMMemory: "12"}, {VMMemory: "64M"}, {VMCPUs: "0"}, {VMCPUs: "x"}, {VMDisplay: "rdp"}, {VMDisk: "abc"}} {
 		if ValidateVMInit(bad) == nil {
 			t.Errorf("%+v must be rejected", bad)
 		}
 	}
-	if err := ValidateVMInit(InitState{VMMemory: "2048M", VMCPUs: "auto", VMDisplay: "none"}); err != nil {
+	if d := get(FVMDisk); d.Value != "20G" || d.Source != SrcDefault {
+		t.Fatalf("disk: %+v", d)
+	}
+	if err := ValidateVMInit(InitState{VMMemory: "2048M", VMCPUs: "auto", VMDisplay: "none", VMDisk: "keep"}); err != nil {
 		t.Fatal(err)
 	}
 }

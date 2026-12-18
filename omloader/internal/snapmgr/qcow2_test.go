@@ -146,3 +146,40 @@ func TestQcow2Tree(t *testing.T) {
 		})
 	}
 }
+
+// TestQcow2DiskSize: the first layer can present a larger disk than the base (the guest grows its root into it),
+// deeper layers inherit that size, and a configured size smaller than the base never shrinks it.
+func TestQcow2DiskSize(t *testing.T) {
+	virt := func(f string) int64 {
+		out, err := exec.Command("qemu-img", "info", "--output=json", f).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			Size int64 `json:"virtual-size"`
+		}
+		if err := json.Unmarshal(out, &v); err != nil {
+			t.Fatal(err)
+		}
+		return v.Size
+	}
+	s := qcowStore(t, true) // 4 MiB qcow2 base
+	s.DiskSize = 16 << 20
+	live := bootQ(t, s, 0)
+	if got := virt(filepath.Join(s.Dir(), live+".qcow2")); got != 16<<20 {
+		t.Fatalf("first layer virtual size %d, want 16 MiB", got)
+	}
+	if err := s.Create("one", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	live2 := bootQ(t, s, 0)
+	if got := virt(filepath.Join(s.Dir(), live2+".qcow2")); got != 16<<20 {
+		t.Fatalf("the layer on top inherits the size: %d", got)
+	}
+	s2 := qcowStore(t, false) // raw 4 MiB base, configured size smaller than the base
+	s2.DiskSize = 1 << 20
+	l := bootQ(t, s2, 0)
+	if got := virt(filepath.Join(s2.Dir(), l+".qcow2")); got != 4<<20 {
+		t.Fatalf("a smaller configured size must not shrink the disk: %d", got)
+	}
+}

@@ -34,6 +34,7 @@ const (
 	FVMMemory  = "memory"
 	FVMCPUs    = "cpus"
 	FVMDisplay = "display"
+	FVMDisk    = "disk"
 )
 
 // Source labels shown next to each field of the init form.
@@ -60,6 +61,7 @@ type InitState struct {
 	VMMemory  string `json:"vm_memory,omitempty"`
 	VMCPUs    string `json:"vm_cpus,omitempty"`
 	VMDisplay string `json:"vm_display,omitempty"`
+	VMDisk    string `json:"vm_disk,omitempty"` // virtual root disk size ("20G"; "keep" = the image's own size)
 }
 
 func (s InitState) keep(k string) bool {
@@ -74,7 +76,7 @@ func (s InitState) keep(k string) bool {
 // Hash fingerprints the state (without its timestamp).
 func (s InitState) Hash() string {
 	s.Time = ""
-	s.VMMemory, s.VMCPUs, s.VMDisplay = "", "", "" // the machine size is not part of the guest's identity (no cloud-init re-run)
+	s.VMMemory, s.VMCPUs, s.VMDisplay, s.VMDisk = "", "", "", "" // the machine size is not part of the guest's identity (no cloud-init re-run)
 	b, _ := json.Marshal(s)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:8])
@@ -86,6 +88,9 @@ type ImageHints struct {
 	// IsVM adds the machine rows (memory, cpus, display) to the form; VM is the image's own vm: block (prefills them).
 	IsVM bool
 	VM   *config.VMSpec
+	// VMDisk is the effective default root disk size shown in the form, VMDiskOwn when image.yaml sets it (vm_root_size).
+	VMDisk    string
+	VMDiskOwn bool
 }
 
 func (h ImageHints) has(prefix string) bool {
@@ -143,7 +148,8 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		rows = append(rows,
 			InitField{FVMMemory, or(vm.Memory, "2G"), src(vm.Memory != "")},
 			InitField{FVMCPUs, cpus, src(vm.CPUs > 0)},
-			InitField{FVMDisplay, or(vm.Display, "vnc"), src(vm.Display != "")})
+			InitField{FVMDisplay, or(vm.Display, "vnc"), src(vm.Display != "")},
+			InitField{FVMDisk, or(hints.VMDisk, config.DefaultVMRootSize), src(hints.VMDiskOwn)})
 	}
 	return rows
 }
@@ -158,6 +164,11 @@ func ValidateVMInit(s InitState) error {
 	if c := s.VMCPUs; c != "" && c != "auto" {
 		if n, err := strconv.Atoi(c); err != nil || n < 1 || n > 256 {
 			return fmt.Errorf("cpus %q: want auto or a number from 1 to 256", c)
+		}
+	}
+	if s.VMDisk != "" {
+		if _, err := config.ParseVMRootSize(s.VMDisk); err != nil {
+			return fmt.Errorf("disk %q: want a size such as 20G, or keep (the image's own size)", s.VMDisk)
 		}
 	}
 	switch s.VMDisplay {
@@ -198,6 +209,8 @@ func MergeInit(prefill, edited []InitField, rtc string) InitState {
 			st.VMCPUs = v
 		case FVMDisplay:
 			st.VMDisplay = v
+		case FVMDisk:
+			st.VMDisk = v
 		}
 	}
 	return st

@@ -66,6 +66,7 @@ func vmHints(res *config.Resolved) boot.ImageHints {
 	h := boot.ImageHints{Templates: res.Image.LXDTemplates}
 	if isVMImage(res) {
 		h.IsVM, h.VM = true, res.Image.VM
+		h.VMDisk, h.VMDiskOwn = vmRootSizeDefault(res)
 	}
 	return h
 }
@@ -87,4 +88,16 @@ func loaderClock(c *config.Config) {
 		rtc = "1"
 	}
 	r.Run("timedatectl", "set-local-rtc", rtc)
+}
+
+// vmRootSizeDefault is the root disk size a VM gets when the wizard does not say otherwise: image.yaml vm_root_size, else
+// guest_defaults.vm_root_size, else 20G (second result: the image sets it itself).
+func vmRootSizeDefault(res *config.Resolved) (string, bool) {
+	if v := res.Image.VMRootSize; v != "" {
+		return v, true
+	}
+	if v := res.Config.GuestDefaults.VMRootSize; v != "" {
+		return v, false
+	}
+	return config.DefaultVMRootSize, false
 }

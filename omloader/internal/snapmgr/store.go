@@ -33,6 +33,9 @@ type Store struct {
 	Mode     string
 	BaseFile string // absolute path of the base image ("" if unknown)
 	BaseSize int64  // bytes; sizes the sparse COW files (dm)
+	// DiskSize (qcow2-chain): virtual size in bytes of the first layer on the base; when larger than the base disk the guest
+	// sees a bigger disk (its first-boot root growing uses it). 0 = the base's size.
+	DiskSize int64
 	BaseSHA  string // image.yaml sha256
 	MaxDepth int
 	Ret      config.Retention
