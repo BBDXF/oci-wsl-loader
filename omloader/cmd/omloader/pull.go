@@ -33,6 +33,8 @@ const usageM4 = `  omloader images list [--source S] [--mirror M] [--type contai
   omloader images compress NAME [--images-root DIR] [--snapshots-root DIR] [--keep-raw] [-c omloader.yaml]   (lxd-vm: convert base.raw in place to a zstd squashfs; offline, root not needed)
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
+  omloader images rm NAME [--with-data] [--images-root D] [--snap-root D] [--data-root D] [-c omloader.yaml]   (refuses while it runs or has snapshots/instances, unless --with-data)
+  omloader instance ls|rm IMAGE N [--snap-root D] [-c omloader.yaml]   (parallel instances; rm deletes the instance's snapshot tree)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
   omloader net status [-c omloader.yaml] [--offline]
 `
@@ -136,6 +138,9 @@ func newFetcher(c *config.Config, src string, offline bool, errw io.Writer) (*fe
 func runImages(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && args[0] == "compress" {
 		return runImagesCompress(args[1:], out, errw)
+	}
+	if len(args) >= 1 && args[0] == "rm" {
+		return runImagesRm(args[1:], out, errw)
 	}
 	if len(args) < 1 || args[0] != "list" {
 		fmt.Fprint(errw, "usage:\n"+usageM4)

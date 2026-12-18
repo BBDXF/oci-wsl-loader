@@ -278,6 +278,8 @@ func (m *Model) storageKey(k Key, act string) {
 	case k.Rune == 'r':
 		m.loadStore()
 		m.say(L.Refreshed)
+	case k.Rune == 'x':
+		m.cleanupMenu()
 	case k.Rune == 'c':
 		defPath, defSize := m.Svc.StoreDefaults()
 		if m.store.Kind == "store-file" && m.store.Path != "" {

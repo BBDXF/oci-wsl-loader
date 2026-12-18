@@ -137,6 +137,24 @@ type RunningInstance struct {
 	LeaderPID string
 }
 
+// CleanItem is one removable thing in the Storage cleanup list.
+type CleanItem struct {
+	Kind    string // image | instance | orphan | cache
+	Name    string
+	Image   string
+	Size    int64
+	Problem string   // why an image is broken ("" = healthy)
+	Running bool     // a guest is up: not removable
+	Deps    []string // snapshot trees / instances that belong to an image
+}
+
+// Cleaner is the optional capability behind Storage > x (cleanup): list and
+// remove images, instances (and orphaned snapshot trees) and the download cache.
+type Cleaner interface {
+	CleanupList() ([]CleanItem, error)
+	CleanupRemove(it CleanItem, withData bool) error
+}
+
 // InstanceStore is the optional capability to list the parallel instances an
 // image already has on disk (each with its own durable snapshot tree), whether
 // or not they are running right now.

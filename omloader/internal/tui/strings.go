@@ -77,7 +77,7 @@ func English() Strings {
 		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help",
 		HintDetail:   "Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help",
 		HintPull:     "Enter:load catalog  m:mirror  t:test  /:search  r:reload  Tab:tabs  Esc:back  ?:help",
-		HintStorage:  "c:create/grow store file  r:refresh  1-5:tabs  ?:help",
+		HintStorage:  "c:create/grow store file  x:cleanup  r:refresh  1-5:tabs  ?:help",
 		HintNet:      "r:refresh  t:test sources  1-5:tabs  ?:help",
 		HintSettings: "Up/Down:scroll  1-5:tabs  ?:help",
 		HintOp:       "Ctrl+C:cancel  l:log  Up/Down:scroll  Enter/Esc:close when finished",
@@ -180,7 +180,7 @@ func English() Strings {
 				"When finished a result panel stays (success / failure, elapsed time): Enter or Esc dismisses it.",
 			}},
 			{"Storage / Network / Settings", []string{
-				"Storage: c create / grow the store file wizard (confirmation explains the effect), r refresh",
+				"Storage: c create / grow the store file wizard (confirmation explains the effect), x cleanup (delete broken or unwanted images, parallel instances, orphaned snapshot trees, clear the download cache; asks first, refuses running ones), r refresh",
 				"Network: r refresh, t also probe the sources     Settings: read-only resolved config, scroll",
 			}},
 			{"Dialogs", []string{

@@ -917,3 +917,26 @@ var _ tui.InstanceStore = (*realSvc)(nil)
 var _ tui.Service = (*realSvc)(nil)
 var _ tui.LocalImporter = (*realSvc)(nil)
 var _ tui.InstanceLister = (*realSvc)(nil)
+
+// CleanupList / CleanupRemove implement tui.Cleaner (Storage > x).
+func (s *realSvc) cleaner() cleaner {
+	return cleaner{cfgPath: s.cfgPath, imagesRoot: s.imagesRoot, snapRoot: s.snapRoot, dataRoot: s.dataRoot}
+}
+
+func (s *realSvc) CleanupList() ([]tui.CleanItem, error) {
+	es, err := s.cleaner().list()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]tui.CleanItem, 0, len(es))
+	for _, e := range es {
+		out = append(out, tui.CleanItem{Kind: e.Kind, Name: e.Name, Image: e.Image, Size: e.Size, Problem: e.Problem, Running: e.Running, Deps: e.Deps})
+	}
+	return out, nil
+}
+
+func (s *realSvc) CleanupRemove(it tui.CleanItem, withData bool) error {
+	return s.cleaner().removeEntry(cleanEntry{Kind: it.Kind, Name: it.Name, Image: it.Image}, withData)
+}
+
+var _ tui.Cleaner = (*realSvc)(nil)
