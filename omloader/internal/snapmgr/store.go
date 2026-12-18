@@ -21,6 +21,7 @@ const (
 	ModeNone    = ""            // metadata only (image.yaml not found)
 	ModeDM      = "dm-snapshot" // <root>/<image>/<node>.cow
 	ModeOverlay = "overlayfs"   // <root>/<image>/<node>/{upper,work}
+	// ModeQcow2 (qcow2-chain): <root>/<image>/<node>.qcow2, see qcow2.go
 )
 
 var nameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]+$`)
@@ -112,6 +113,9 @@ func (s *Store) layerDesc(n string) string {
 	if s.Mode == ModeOverlay {
 		return filepath.Join(s.dir(), n, "upper")
 	}
+	if s.Mode == ModeQcow2 {
+		return s.qcow2Path(n)
+	}
 	return s.cowPath(n)
 }
 
@@ -124,6 +128,9 @@ func (s *Store) LayerExists(n string) bool {
 	case ModeOverlay:
 		st, err := os.Stat(filepath.Join(s.dir(), n, "upper"))
 		return err == nil && st.IsDir()
+	case ModeQcow2:
+		_, err := os.Stat(s.qcow2Path(n))
+		return err == nil
 	}
 	return true
 }
@@ -150,6 +157,8 @@ func (s *Store) CreateLayer(n string) error {
 				return err
 			}
 		}
+	case ModeQcow2:
+		return s.createQcow2Layer(n)
 	}
 	return nil
 }
@@ -164,6 +173,11 @@ func (s *Store) RemoveLayer(n string) error {
 		return removeIfExists(s.cowPath(n))
 	case ModeOverlay:
 		return os.RemoveAll(filepath.Join(s.dir(), n))
+	case ModeQcow2:
+		if err := RemoveState(s.Root, s.Image, n); err != nil { // kvm-vm sidecar (no-op for other images)
+			return err
+		}
+		return removeIfExists(s.qcow2Path(n))
 	}
 	return nil
 }
@@ -190,6 +204,8 @@ func (s *Store) Usage(n string) (apparent, alloc int64) {
 		return fileUsage(s.cowPath(n))
 	case ModeOverlay:
 		return dirUsage(filepath.Join(s.dir(), n))
+	case ModeQcow2:
+		return fileUsage(s.qcow2Path(n))
 	}
 	return 0, 0
 }
@@ -273,6 +289,11 @@ func (s *Store) removeLayerID(id string) error {
 		return removeIfExists(filepath.Join(s.dir(), id+".cow"))
 	case ModeOverlay:
 		return os.RemoveAll(filepath.Join(s.dir(), id))
+	case ModeQcow2:
+		if err := RemoveState(s.Root, s.Image, id); err != nil {
+			return err
+		}
+		return removeIfExists(filepath.Join(s.dir(), id+".qcow2"))
 	}
 	return nil
 }

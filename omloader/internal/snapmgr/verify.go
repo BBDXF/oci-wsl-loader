@@ -116,6 +116,15 @@ func (s *Store) Verify(o VerifyOptions) []Problem {
 			} else if _, err := ParseCowHeader(h); err != nil {
 				add(n, "invalid COW header: %v", err)
 			}
+		case ModeQcow2:
+			f := s.qcow2Path(n)
+			known[filepath.Base(f)] = true
+			known[n+StateExt] = true
+			if _, err := os.Stat(f); err != nil {
+				add(n, "missing qcow2 layer %s", f)
+			} else if fileFormat(f) != "qcow2" {
+				add(n, "layer %s is not a qcow2 file", f)
+			}
 		case ModeOverlay:
 			known[n] = true
 			for _, d := range []string{"upper", "work"} {

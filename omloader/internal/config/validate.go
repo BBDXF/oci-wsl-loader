@@ -199,28 +199,28 @@ func (r *Resolved) Validate() ErrorList {
 	if img.Type == "oci" && !c.OCIEnabled() {
 		add("image.type", "%s", OCIDisabledMsg)
 	}
-	enum("image.format", img.Format, "raw", "squashfs", FormatRawSquashfs)
-	enum("image.snapshots.mode", img.Snapshots.Mode, "dm-snapshot", "overlayfs")
+	enum("image.format", img.Format, "raw", "squashfs", FormatRawSquashfs, "qcow2")
+	enum("image.snapshots.mode", img.Snapshots.Mode, "dm-snapshot", "overlayfs", "qcow2-chain")
 	switch img.Type {
 	case "lxd-vm":
-		if img.Format != "raw" && img.Format != FormatRawSquashfs {
-			add("image.format", "type lxd-vm requires format raw or raw-squashfs, got %q", img.Format)
+		if q := img.Snapshots.Mode == "qcow2-chain"; q != (img.Format == "qcow2") || img.Format != "raw" && img.Format != FormatRawSquashfs && img.Format != "qcow2" {
+			add("image.format", "type lxd-vm requires format raw or raw-squashfs (snapshots.mode dm-snapshot) or qcow2 (snapshots.mode qcow2-chain), got %q with mode %q", img.Format, img.Snapshots.Mode)
 		}
 		if img.Format == FormatRawSquashfs && img.RawSize <= 0 {
 			add("image.raw_size", "format raw-squashfs requires raw_size (bytes of the disk inside the squashfs)")
 		}
-		if img.Snapshots.Mode != "dm-snapshot" {
-			add("image.snapshots.mode", "type lxd-vm requires dm-snapshot, got %q", img.Snapshots.Mode)
+		if img.Snapshots.Mode != "dm-snapshot" && img.Snapshots.Mode != "qcow2-chain" {
+			add("image.snapshots.mode", "type lxd-vm requires dm-snapshot or qcow2-chain, got %q", img.Snapshots.Mode)
 		}
 	case TypeKVMVM:
-		if img.Format != "raw" && img.Format != FormatRawSquashfs {
-			add("image.format", "type kvm-vm requires format raw or raw-squashfs, got %q", img.Format)
+		if q := img.Snapshots.Mode == "qcow2-chain"; q != (img.Format == "qcow2") || img.Format != "raw" && img.Format != FormatRawSquashfs && img.Format != "qcow2" {
+			add("image.format", "type kvm-vm requires format raw or raw-squashfs (snapshots.mode dm-snapshot) or qcow2 (snapshots.mode qcow2-chain), got %q with mode %q", img.Format, img.Snapshots.Mode)
 		}
 		if img.Format == FormatRawSquashfs && img.RawSize <= 0 {
 			add("image.raw_size", "format raw-squashfs requires raw_size (bytes of the disk inside the squashfs)")
 		}
-		if img.Snapshots.Mode != "dm-snapshot" {
-			add("image.snapshots.mode", "type kvm-vm requires dm-snapshot, got %q", img.Snapshots.Mode)
+		if img.Snapshots.Mode != "dm-snapshot" && img.Snapshots.Mode != "qcow2-chain" {
+			add("image.snapshots.mode", "type kvm-vm requires dm-snapshot or qcow2-chain, got %q", img.Snapshots.Mode)
 		}
 		validateKVMImage(img.KVMOrDefault(), add, enum)
 	case "lxd-container", "oci":
