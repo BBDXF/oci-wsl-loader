@@ -929,7 +929,7 @@ func (m *Model) instLabel(image string, n, w int) string {
 		branch = "`-"
 	}
 	s := fmt.Sprintf("  %s #%d", branch, n)
-	if full := s+"  "+instKey(image, n); strWidth(full) <= w {
+	if full := s + "  " + instKey(image, n); strWidth(full) <= w {
 		return full
 	}
 	return s
