@@ -2,7 +2,9 @@
 # build-minimal-rootfs.sh — 打一个"开机直达 omloader TUI"的最小 WSL rootfs。
 #
 # 产出：dist/minimal-rootfs.tar（可直接 `wsl --import` 进 WSL2）
-# 用：sudo bash scripts/build-minimal-rootfs.sh
+# 用：bash scripts/build-minimal-rootfs.sh
+#   引擎不存在/源码较新时自动构建静态二进制；有 sudo 用 sudo tar（root 属主），
+#   无 sudo 时退回 --owner=0 --group=0 打包并打印提示；sanity chroot 走 userns（无需 root）。
 #
 # 说明：本项目核心卖点是"LXD/OCI 镜像附加到 WSL kernel 直接启动 + 快照 + TUI"。
 # 这个 rootfs 就是用户的"发行版"：busybox 基础 + 静态 omloader 引擎，
@@ -13,9 +15,46 @@ ROOT="$(pwd)"
 STAGE="$ROOT/build/wsl-rootfs"
 DIST="$ROOT/dist"
 OMBIN="$ROOT/omloader/omloader-static"
+ENGINE_SRC="$ROOT/omloader"
+
+# helper: staging runs as the current user; only the final tar (root-owned files in
+# the archive) and the chroot sanity check want privileges. With sudo available use it;
+# without it (rootless WSL) a userns chroot still runs the sanity check and tar records
+# the current user's ids (wsl --import maps them to root anyway).
+if [ "$(id -u)" -eq 0 ]; then SUDO=""
+elif sudo -n true 2>/dev/null; then SUDO="sudo"
+else SUDO=""; fi
+in_chroot() { # run a command inside the staged rootfs (userns when not root; /dev/null + /dev/urandom are needed by the engine)
+  local dev="$STAGE/dev"
+  mkdir -p "$dev" 2>/dev/null || true
+  if [ -n "$SUDO" ]; then
+    $SUDO chroot "$STAGE" "$@"
+  elif command -v unshare >/dev/null 2>&1 && unshare --user --map-root-user true 2>/dev/null; then
+    # inside the userns we are root: device nodes can be created in the stage
+    if [ ! -e "$dev/null" ]; then mknod -m 666 "$dev/null" c 1 3 2>/dev/null || : > "$dev/null"; fi
+    if [ ! -e "$dev/urandom" ]; then mknod -m 666 "$dev/urandom" c 1 9 2>/dev/null || : > "$dev/urandom"; fi
+    unshare --user --map-root-user chroot "$STAGE" "$@"
+  else
+    echo "WARNING: no sudo and no user namespaces; skipping chroot sanity check" >&2
+    return 0
+  fi
+}
 
 echo "==================== 1. prerequisites ===================="
-[ -x "$OMBIN" ] || { echo "build the static engine first: cd omloader && CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader"; exit 1; }
+# Build the static engine when it is missing (or older than the Go sources), so the
+# README quick-start "just run this script" works on a fresh checkout. The binary is
+# .gitignored; CI builds it itself and passes an up-to-date one, so this is a no-op there.
+if [ ! -x "$OMBIN" ] || [ -n "$(find "$ENGINE_SRC" -name '*.go' -newer "$OMBIN" -print -quit 2>/dev/null)" ]; then
+  if command -v go >/dev/null 2>&1; then
+    echo "building static engine -> $OMBIN"
+    VERSION_V="$(tr -d '[:space:]' < "$ENGINE_SRC/VERSION" 2>/dev/null || true)"
+    [ -n "$VERSION_V" ] || VERSION_V="$(cd "$ENGINE_SRC" && git describe --tags --always 2>/dev/null || echo dev)"
+    ( cd "$ENGINE_SRC" && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION_V" -o "$OMBIN" ./cmd/omloader )
+  else
+    echo "build the static engine first: cd omloader && CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader"; exit 1
+  fi
+fi
+[ -x "$OMBIN" ] || { echo "static engine missing: $OMBIN"; exit 1; }
 # a static busybox (download once, cache it)
 BUSDIR="$ROOT/build/busybox-static"
 BUSBOX="$BUSDIR/busybox"
@@ -47,8 +86,11 @@ mkdir -p "$STAGE"/{bin,sbin,etc,usr/local/bin,usr/local/lib/omloader,root,proc,s
 # busybox applets
 cp "$BUSBOX" "$STAGE/bin/busybox"
 # applets the omloader engine + systemd-nspawn need at runtime
+# (second line: blkid/df/xz/gzip/... used by boot+import adapters and shell helpers)
 for a in sh init mount umount mkdir ls cat echo env hostname ip sleep poweroff reboot login getty mdev setfont clear uname grep sed vi \
-         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout rmdir cp mv sort awk install xargs; do
+         nsenter unshare mknod mktemp readlink ln rm touch head tail od find du cmp stat id chmod chown tar timeout rmdir cp mv sort awk install xargs \
+         blkid df gzip gunzip xz xzcat dirname basename mountpoint printf test cut tr sync \
+         pidof kill ps free dmesg logger passwd adduser addgroup chpasswd su which; do
   ln -sf busybox "$STAGE/bin/$a"
 done
 # /sbin duplicates: WSL init hardcodes /sbin/mount for its per-session
@@ -110,10 +152,16 @@ if [ -n "$NSPAWN" ]; then
   # the WSL adapter's network/mount helpers and ops use the real one). install
   # unlinks the busybox applet symlink first — never `cp` over it, which would
   # write through the symlink and corrupt bin/busybox itself.
-  if [ -x /usr/sbin/unshare ]; then
+  UNSHARE="$(command -v unshare || true)"
+  if [ -n "$UNSHARE" ]; then
+    # if util-linux unshare is dynamic, carry its libs too (it usually only needs libc,
+    # which the bundled nspawn closure already brings)
+    for lib in $(ldd "$UNSHARE" 2>/dev/null | grep -oE '/[^ (]+' | grep -v vdso | sort -u); do
+      [ -e "$STAGE/${lib#/}" ] || install -Dm755 "$lib" "$STAGE/${lib#/}"
+    done
     rm -f "$STAGE/bin/unshare"
-    install -m755 /usr/sbin/unshare "$STAGE/bin/unshare"
-    echo "bundled: util-linux unshare -> /bin/unshare"
+    install -m755 "$UNSHARE" "$STAGE/bin/unshare"
+    echo "bundled: util-linux unshare ($UNSHARE) -> /bin/unshare"
   fi
 else
   echo "WARNING: systemd-nspawn not found on host; guest boots in this distro will fail"
@@ -135,6 +183,22 @@ fi
 # on a missing file ("can't read /etc/fstab") → boot warning. Ship an empty one.
 install -m644 /dev/null "$STAGE/etc/fstab"
 echo "fixtures: /usr/lib/os-release + /etc/machine-id + empty /etc/fstab present"
+
+echo "==================== 2c2. resolv.conf (DNS for pull + guest) ===================="
+# WSL writes /etc/resolv.conf from the Windows side at VM start; the distro ships
+# a working default for the first boot and for offline guests. Prefer the host's
+# current resolv.conf (WSL2 NAT DNS); fall back to a public resolver.
+RESOLV_SRC=""
+for r in /etc/resolv.conf /run/systemd/resolve/resolv.conf; do
+  [ -s "$r" ] && grep -q '^nameserver' "$r" && { RESOLV_SRC="$r"; break; }
+done
+if [ -n "$RESOLV_SRC" ]; then
+  install -m644 "$RESOLV_SRC" "$STAGE/etc/resolv.conf"
+  echo "resolv.conf: $RESOLV_SRC ($(grep -c '^nameserver' "$RESOLV_SRC") nameservers)"
+else
+  printf 'nameserver 1.1.1.1\nnameserver 8.8.8.8\n' > "$STAGE/etc/resolv.conf"
+  echo "resolv.conf: fallback 1.1.1.1 / 8.8.8.8"
+fi
 
 echo "==================== 2d. CA bundle (TLS for pull) ===================="
 # The static engine verifies mirror TLS with Go's x509.SystemCertPool, which
@@ -171,7 +235,9 @@ fi
 echo "==================== 3. config: storage + boot-to-TUI ===================="
 # persistent storage inside the (persistent) WSL rootfs, under the unified /omloader root
 mkdir -p "$STAGE/omloader"/{images,snapshots,data,cache}
-cat > "$STAGE/etc/omloader.yaml" <<EOF
+# global config: the launchers pass it with -c, so it must be valid for this engine
+# (config.Load rejects unknown keys). Keep it in sync with configs/defaults.yaml.
+cat > "$STAGE/etc/omloader.yaml" <<'EOF'
 storage:
   images:
     path: /omloader/images
@@ -247,8 +313,19 @@ chmod 644 "$STAGE/etc/profile"
 
 echo "==================== 4. package for wsl --import ===================="
 rm -rf "$DIST"; mkdir -p "$DIST"
-sudo tar --numeric-owner --xattrs -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
-sudo chown "$(id -u)":"$(id -g)" "$DIST/minimal-rootfs.tar"
+# The archive wants root-owned entries (uid/gid 0): `wsl --import` unpacks as root, but a
+# root-owned tar is what every other WSL rootfs has. With sudo we tar as root; without it
+# (rootless WSL) we force --owner=0 --group=0 and note it.
+# /dev/null + /dev/urandom may exist in the stage (created by the userns sanity chroot
+# above) — real device nodes must not land in the archive (wsl --import recreates /dev).
+DEV_SKIP=(--exclude=./dev/null --exclude=./dev/urandom)
+if [ -n "$SUDO" ] || [ "$(id -u)" -eq 0 ]; then
+  $SUDO tar --numeric-owner --xattrs "${DEV_SKIP[@]}" -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
+  $SUDO chown "$(id -u)":"$(id -g)" "$DIST/minimal-rootfs.tar" || true
+else
+  echo "WARNING: no sudo — tar entries keep the current user's uid/gid (wsl --import still maps them to root)."
+  tar --xattrs --owner=0 --group=0 "${DEV_SKIP[@]}" -C "$STAGE" -czf "$DIST/minimal-rootfs.tar" .
+fi
 echo "built: $DIST/minimal-rootfs.tar ($(du -h "$DIST/minimal-rootfs.tar" | cut -f1))"
 echo
 echo "import into WSL (from Windows PowerShell):"
@@ -262,4 +339,4 @@ echo "  [wsl2]"
 echo "  isolateDistroCgroup = false"
 echo
 echo "sanity: engine runs static in the staged rootfs:"
-sudo chroot "$STAGE" /usr/local/bin/omloader version
+in_chroot /usr/local/bin/omloader version
