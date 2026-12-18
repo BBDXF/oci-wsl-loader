@@ -15,7 +15,7 @@ func (s *realSvc) initFields(image string) (*config.Config, []boot.InitField, er
 	if err != nil {
 		return nil, nil, err
 	}
-	return &res.Config, boot.InitPrefill(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, image), nil
+	return &res.Config, boot.InitPrefill(&res.Config, vmHints(res), image), nil
 }
 
 // InitNeeded implements tui.Initer: the image has no confirmed first-boot init (and the policy is not skip/accept-defaults).
@@ -54,7 +54,20 @@ func (s *realSvc) InitSave(image string, values []string) error {
 			ed[i].Value = values[i]
 		}
 	}
-	return boot.SaveInit(s.imageDir(image), boot.MergeInit(f, ed, c.Clock.EffRTC()))
+	st := boot.MergeInit(f, ed, c.Clock.EffRTC())
+	if err := boot.ValidateVMInit(st); err != nil {
+		return err
+	}
+	return boot.SaveInit(s.imageDir(image), st)
+}
+
+// vmHints are the init-form hints of an image (VM images get the machine rows).
+func vmHints(res *config.Resolved) boot.ImageHints {
+	h := boot.ImageHints{Templates: res.Image.LXDTemplates}
+	if isVMImage(res) {
+		h.IsVM, h.VM = true, res.Image.VM
+	}
+	return h
 }
 
 // loaderClock makes the loader itself (menu, logs) use guest.timezone and clock.rtc. Best effort: it never blocks the boot.

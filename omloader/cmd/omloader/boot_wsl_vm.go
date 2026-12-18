@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -62,6 +63,29 @@ func readVMInfo(key string) (vmInfo, bool) {
 	}
 	var v vmInfo
 	return v, json.Unmarshal(b, &v) == nil
+}
+
+// vmSpecWith overlays the machine rows the first-boot wizard confirmed (memory, cpus, display) on the image's vm: block.
+func vmSpecWith(spec *config.VMSpec, ini *boot.InitState) *config.VMSpec {
+	if ini == nil || (ini.VMMemory == "" && ini.VMCPUs == "" && ini.VMDisplay == "") {
+		return spec
+	}
+	out := config.VMSpec{}
+	if spec != nil {
+		out = *spec
+	}
+	if ini.VMMemory != "" {
+		out.Memory = ini.VMMemory
+	}
+	if ini.VMCPUs == "auto" {
+		out.CPUs = 0
+	} else if n, err := strconv.Atoi(ini.VMCPUs); err == nil && n > 0 {
+		out.CPUs = n
+	}
+	if ini.VMDisplay != "" {
+		out.Display = ini.VMDisplay
+	}
+	return &out
 }
 
 // vmMemMiB / vmCPUs resolve image.yaml's vm: block against the host.
@@ -212,7 +236,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		return fail(err)
 	}
 	// first-boot wizard (the same init.json the containers use) -> cloud-init seed + the desktop password
-	ini, skipInit, err := boot.ResolveInit(&b.res.Config, boot.ImageHints{Templates: b.res.Image.LXDTemplates}, b.image, b.imageDir, b.accept, b.dry)
+	ini, skipInit, err := boot.ResolveInit(&b.res.Config, vmHints(b.res), b.image, b.imageDir, b.accept, b.dry)
 	if err != nil {
 		return fail(err)
 	}
@@ -221,7 +245,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		seed = vmSeed(b.res, ini, b.image, b.index, key)
 	}
 	pass := vmPassword(b.res, ini)
-	spec := b.res.Image.VM
+	spec := vmSpecWith(b.res.Image.VM, ini)
 	display := wslvm.DisplayVNC
 	if spec != nil && spec.Display != "" {
 		display = spec.Display

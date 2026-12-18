@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -29,6 +30,10 @@ const (
 	FKeymap   = "keymap"
 	FUser     = "user"
 	FPassword = "password"
+	// VM images only (WSL QEMU launcher): the machine the VM runs on.
+	FVMMemory  = "memory"
+	FVMCPUs    = "cpus"
+	FVMDisplay = "display"
 )
 
 // Source labels shown next to each field of the init form.
@@ -51,6 +56,10 @@ type InitState struct {
 	Keep     []string `json:"keep,omitempty"`
 	RTC      string   `json:"rtc"` // utc | localtime
 	Time     string   `json:"time,omitempty"`
+	// VM images: memory ("4G"), cpus ("auto" or a number) and display (vnc | spice | none) the confirmed wizard chose.
+	VMMemory  string `json:"vm_memory,omitempty"`
+	VMCPUs    string `json:"vm_cpus,omitempty"`
+	VMDisplay string `json:"vm_display,omitempty"`
 }
 
 func (s InitState) keep(k string) bool {
@@ -65,6 +74,7 @@ func (s InitState) keep(k string) bool {
 // Hash fingerprints the state (without its timestamp).
 func (s InitState) Hash() string {
 	s.Time = ""
+	s.VMMemory, s.VMCPUs, s.VMDisplay = "", "", "" // the machine size is not part of the guest's identity (no cloud-init re-run)
 	b, _ := json.Marshal(s)
 	h := sha256.Sum256(b)
 	return hex.EncodeToString(h[:8])
@@ -73,6 +83,9 @@ func (s InitState) Hash() string {
 // ImageHints says which of the init fields the image itself defines (from its LXD metadata.yaml templates, see imgimport).
 type ImageHints struct {
 	Templates []string // guest paths templated by the image: /etc/hostname, /var/lib/cloud/seed/..., ...
+	// IsVM adds the machine rows (memory, cpus, display) to the form; VM is the image's own vm: block (prefills them).
+	IsVM bool
+	VM   *config.VMSpec
 }
 
 func (h ImageHints) has(prefix string) bool {
@@ -110,7 +123,7 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		}
 		return SrcDefault
 	}
-	return []InitField{
+	rows := []InitField{
 		{FTimezone, or(g.Timezone, "Asia/Shanghai"), src(hints.has("/etc/timezone") || hints.has("/etc/localtime"))},
 		{FHostname, host, src(hints.has("/etc/hostname"))},
 		{FLocale, or(g.Locale, "en_US.UTF-8"), src(hints.has("/etc/locale.conf") || hints.has("/etc/default/locale"))},
@@ -118,6 +131,41 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		{FUser, user, SrcDefault},
 		{FPassword, pw, SrcDefault},
 	}
+	if hints.IsVM {
+		vm := hints.VM
+		if vm == nil {
+			vm = &config.VMSpec{}
+		}
+		cpus := "auto"
+		if vm.CPUs > 0 {
+			cpus = fmt.Sprint(vm.CPUs)
+		}
+		rows = append(rows,
+			InitField{FVMMemory, or(vm.Memory, "2G"), src(vm.Memory != "")},
+			InitField{FVMCPUs, cpus, src(vm.CPUs > 0)},
+			InitField{FVMDisplay, or(vm.Display, "vnc"), src(vm.Display != "")})
+	}
+	return rows
+}
+
+// ValidateVMInit checks the machine rows of a confirmed init ("" = unset = the image/default value).
+func ValidateVMInit(s InitState) error {
+	if s.VMMemory != "" {
+		if b, err := config.ParseSize(s.VMMemory); err != nil || b < 128<<20 {
+			return fmt.Errorf("memory %q: want a size of at least 128M, e.g. 2G or 4096M", s.VMMemory)
+		}
+	}
+	if c := s.VMCPUs; c != "" && c != "auto" {
+		if n, err := strconv.Atoi(c); err != nil || n < 1 || n > 256 {
+			return fmt.Errorf("cpus %q: want auto or a number from 1 to 256", c)
+		}
+	}
+	switch s.VMDisplay {
+	case "", "vnc", "spice", "none":
+	default:
+		return fmt.Errorf("display %q: want vnc, spice or none", s.VMDisplay)
+	}
+	return nil
 }
 
 // MergeInit turns the (possibly edited) form rows into the state: an unchanged row whose source is the image goes to Keep.
@@ -144,6 +192,12 @@ func MergeInit(prefill, edited []InitField, rtc string) InitState {
 			st.User = v
 		case FPassword:
 			st.Password = v
+		case FVMMemory:
+			st.VMMemory = v
+		case FVMCPUs:
+			st.VMCPUs = v
+		case FVMDisplay:
+			st.VMDisplay = v
 		}
 	}
 	return st

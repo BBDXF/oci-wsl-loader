@@ -106,3 +106,17 @@ func TestVMSeedAndPassword(t *testing.T) {
 		t.Fatal("falls back to the root password")
 	}
 }
+
+func TestVMSpecWithWizard(t *testing.T) {
+	base := &config.VMSpec{Memory: "2G", CPUs: 2, Display: "vnc"}
+	if vmSpecWith(base, nil) != base {
+		t.Fatal("no wizard values: unchanged")
+	}
+	got := vmSpecWith(base, &boot.InitState{VMMemory: "6G", VMCPUs: "auto", VMDisplay: "none"})
+	if got.Memory != "6G" || got.CPUs != 0 || got.Display != "none" || base.Memory != "2G" {
+		t.Fatalf("%+v (base %+v must not change)", got, base)
+	}
+	if got := vmSpecWith(nil, &boot.InitState{VMCPUs: "3"}); got.CPUs != 3 {
+		t.Fatalf("%+v", got)
+	}
+}

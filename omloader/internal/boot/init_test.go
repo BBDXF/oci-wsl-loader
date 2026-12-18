@@ -134,3 +134,57 @@ func TestApplyRuntimeOnlyDefaults(t *testing.T) {
 		t.Error("image's own users overridden")
 	}
 }
+
+// TestInitVMRows: a VM image's first-boot form gets the machine rows (memory, cpus, display), prefilled from its vm:
+// block; they land in the state, are validated, and do not change the guest identity hash.
+func TestInitVMRows(t *testing.T) {
+	c := &config.Config{}
+	rows := InitPrefill(c, ImageHints{}, "img")
+	for _, r := range rows {
+		if r.Key == FVMMemory {
+			t.Fatal("a container has no machine rows")
+		}
+	}
+	rows = InitPrefill(c, ImageHints{IsVM: true, VM: &config.VMSpec{Memory: "4G", CPUs: 6}}, "img")
+	get := func(k string) InitField {
+		for _, r := range rows {
+			if r.Key == k {
+				return r
+			}
+		}
+		t.Fatalf("no row %s", k)
+		return InitField{}
+	}
+	if m := get(FVMMemory); m.Value != "4G" || m.Source != SrcImage {
+		t.Fatalf("memory: %+v", m)
+	}
+	if c := get(FVMCPUs); c.Value != "6" || c.Source != SrcImage {
+		t.Fatalf("cpus: %+v", c)
+	}
+	if d := get(FVMDisplay); d.Value != "vnc" || d.Source != SrcDefault {
+		t.Fatalf("display: %+v", d)
+	}
+	edited := append([]InitField{}, rows...)
+	for i := range edited {
+		if edited[i].Key == FVMMemory {
+			edited[i].Value = "8G"
+		}
+	}
+	st := MergeInit(rows, edited, "utc")
+	if st.VMMemory != "8G" || st.VMCPUs != "6" || st.VMDisplay != "vnc" {
+		t.Fatalf("state: %+v", st)
+	}
+	a := st
+	a.VMMemory = "1G"
+	if a.Hash() != st.Hash() {
+		t.Fatal("the machine size must not change the identity hash (cloud-init would re-run)")
+	}
+	for _, bad := range []InitState{{VMMemory: "12"}, {VMMemory: "64M"}, {VMCPUs: "0"}, {VMCPUs: "x"}, {VMDisplay: "rdp"}} {
+		if ValidateVMInit(bad) == nil {
+			t.Errorf("%+v must be rejected", bad)
+		}
+	}
+	if err := ValidateVMInit(InitState{VMMemory: "2048M", VMCPUs: "auto", VMDisplay: "none"}); err != nil {
+		t.Fatal(err)
+	}
+}
