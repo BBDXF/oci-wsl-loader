@@ -235,21 +235,9 @@ fi
 echo "==================== 3. config: storage + boot-to-TUI ===================="
 # persistent storage inside the (persistent) WSL rootfs, under the unified /omloader root
 mkdir -p "$STAGE/omloader"/{images,snapshots,data,cache}
-# global config: the launchers pass it with -c, so it must be valid for this engine
-# (config.Load rejects unknown keys). Keep it in sync with configs/defaults.yaml.
-cat > "$STAGE/etc/omloader.yaml" <<'EOF'
-storage:
-  images:
-    path: /omloader/images
-  snapshots:
-    path: /omloader/snapshots
-data:
-  default_location: /omloader/data
-cache:
-  path: /omloader/cache
-guest:
-  init: accept-defaults
-EOF
+# no global omloader.yaml here: the engine does not auto-load a fixed path, so the
+# launchers pass --images-root/--snap-root/--data-root explicitly (the same values as
+# configs/defaults.yaml). A config file would only duplicate them.
 
 # WSL: no systemd (we own the console), automount off (we manage mounts ourselves).
 # The TUI is launched from /root/.profile on login (below), not from [boot] command
