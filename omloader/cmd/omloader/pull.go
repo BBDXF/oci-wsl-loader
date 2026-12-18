@@ -300,9 +300,11 @@ func runPullCore(args []string, out, errw io.Writer) int {
 		return 1
 	}
 	if *vm && inWSL() {
-		return fail(fmt.Errorf("VM images are not supported on WSL (boot-wsl is container/OCI only; an lxd-vm would need kexec, which WSL does not provide).\n  Pull the container entry instead (drop --vm, or pick kind=container in the TUI catalog)."))
-	}
-	if *vm {
+		// WSL: a VM runs under QEMU/KVM (nested), snapshots are qcow2 backing chains; both tools ship in the distro.
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			return fail(fmt.Errorf("VM images need qemu-img and qemu-system-x86_64, which this distro does not have (rebuild the rootfs with QEMU bundled, or pull the container entry instead: drop --vm)"))
+		}
+	} else if *vm {
 		if _, err := exec.LookPath("qemu-img"); err != nil {
 			return fail(fmt.Errorf("qemu-img is required to import a VM disk (the loader does not ship it).\n  Install qemu-utils (Debian/Ubuntu: apt install qemu-utils; Arch: pacman -S qemu-img) and retry."))
 		}
@@ -392,7 +394,7 @@ func runPullCore(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	d, err := imgimport.Import(imgimport.Options{Kind: kindArg, Path: work, Name: *name, Out: root, TmpDir: *tmp,
-		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress})
+		Runner: &boot.ExecRunner{}, Warn: errw, Force: *force, NoProbe: *noProbe, Compress: *compress, Qcow2Chain: img.VM && inWSL()})
 	if err != nil {
 		return fail(err)
 	}

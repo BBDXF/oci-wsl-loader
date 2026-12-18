@@ -79,8 +79,8 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	if res.Image.Type == "lxd-vm" || res.Image.Type == "kvm-vm" {
-		return fail(fmt.Errorf("boot-wsl supports container/OCI images only (type %q); VM needs nested KVM", res.Image.Type))
+	if isVMImage(res) { // VM: QEMU/KVM, qcow2 snapshot chain (boot_wsl_vm.go)
+		return runBootWSLVM(vmBoot{res: res, imageDir: dir, image: *image, index: *index, snap: *snap, eph: *eph, dry: *dry, snapRoot: *sr}, out, errw)
 	}
 	if res.Image.Snapshots.Mode != "overlayfs" {
 		return fail(fmt.Errorf("boot-wsl requires overlayfs snapshot mode (image uses %q)", res.Image.Snapshots.Mode))

@@ -39,6 +39,8 @@ type Options struct {
 	OCIDisabled bool
 	// NoProbe (lxd-vm): skip the loop-attach kernel/initrd/root-partition detection (needs root); fill image.yaml kernel.* by hand.
 	NoProbe bool
+	// Qcow2Chain (lxd-vm): keep the disk as a qcow2 base and use snapshots.mode qcow2-chain (WSL/no device-mapper snapshot target).
+	Qcow2Chain bool
 	// Compress (lxd-vm): store the disk as raw-squashfs (base.raw.sqfs, zstd) instead of a plain base.raw.
 	Compress bool
 	// KVM: kvm-vm options (Kind kvm-vm); Compress also applies (raw-squashfs).
@@ -149,7 +151,11 @@ func Import(o Options) (string, error) {
 		if len(extra) > 0 {
 			return "", fmt.Errorf("data volumes are only supported for containers")
 		}
-		yml, err = importLXDVM(o, tmp)
+		if o.Qcow2Chain {
+			yml, err = importLXDVMQcow2(o, tmp)
+		} else {
+			yml, err = importLXDVM(o, tmp)
+		}
 	case KindKVMVM:
 		if len(extra) > 0 {
 			return "", fmt.Errorf("data volumes are only supported for containers")

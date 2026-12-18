@@ -194,6 +194,16 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 
 ---
 
+## 虚拟机（VM）镜像与桌面
+
+Pull 界面的目录里 `kind=vm` 的条目是 LXD 虚拟机镜像（有的带完整桌面）。拉取后得到 `lxd-vm` 类型镜像，用 QEMU/KVM 在 WSL 里跑（嵌套虚拟化，需 `%USERPROFILE%\.wslconfig` 里 `[wsl2] nestedVirtualization=true`，改完 `wsl --shutdown`）。
+
+- **启动**：Images 列表里选 VM 镜像的实例（或 base 行 Enter 新建实例），和容器一样。串口控制台留在当前终端，`Ctrl-A X` 关机。
+- **桌面**：启动时打印地址。**浏览器打开 `http://localhost:6080/`**（并行实例依次 +1）即可，无需装客户端；也可用任意 VNC 客户端连 `localhost:5900`；guest 里装 xrdp 后用 `mstsc` 连 `localhost:13389`；ssh 在 `localhost:2222`。选中运行中的 VM 实例行，底部会显示这些地址。
+- **快照**：和其他镜像一样的快照树（`o` 打开）；VM 的快照是 qcow2 backing 链，创建/回滚/删除叶子都支持。带子节点的快照暂不支持合并删除。
+- **配置**：image.yaml 的 `vm:` 块可设 `memory`（默认 2G）、`cpus`（默认 min(4, 主机核数)）、`display`（`vnc` 默认 / `spice` / `none`）。
+- **限制**：无 GPU 加速（软件渲染）；LXD 镜像自带的 incus-agent 在这里不运行，启动日志里会有一两行 agent 报错，无影响。
+
 ## 导入本地 rootfs
 
 把本地的 rootfs（如 `wsl --export` 出的 tar）导入成快照模型。**官方发行版直接在线拉取即可（Pull 界面的 `wsl-distros` 源）**，本地导入用于自己定制过的发行版：

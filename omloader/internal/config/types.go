@@ -245,6 +245,16 @@ type Image struct {
 	VMRootSize string `yaml:"vm_root_size" json:"vm_root_size"`
 	// KVM is the kvm-vm block (type kvm-vm only; nil when absent).
 	KVM *KVMImage `yaml:"kvm" json:"kvm"`
+	// VM tunes how a VM image (type lxd-vm, snapshots.mode qcow2-chain) is run under QEMU/KVM on WSL (nil = defaults).
+	VM *VMSpec `yaml:"vm" json:"vm"`
+}
+
+// VMSpec is the image.yaml `vm:` block of the WSL QEMU launcher.
+type VMSpec struct {
+	Memory   string `yaml:"memory" json:"memory"`     // "4G", "2048M"; "" = 2G
+	CPUs     int    `yaml:"cpus" json:"cpus"`         // 0 = min(4, host cpus)
+	Display  string `yaml:"display" json:"display"`   // vnc (default: VNC + a browser page) | spice | none
+	Firmware string `yaml:"firmware" json:"firmware"` // uefi (default)
 }
 type Kernel struct {
 	Path          string   `yaml:"path" json:"path"`

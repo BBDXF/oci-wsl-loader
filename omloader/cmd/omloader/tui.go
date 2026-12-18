@@ -104,8 +104,8 @@ func runTUI(args []string, out, errw io.Writer) int {
 			if isKVMImage(svc, res.Boot.Image) {
 				notice, noticeWarn = kvmExitNote(res.Boot.Image, rc, kvm.RunRoot)
 			}
-			if rc == 0 && !isKVMImage(svc, res.Boot.Image) && inWSL() && isContainerImage(svc, res.Boot.Image) {
-				continue // WSL: the nspawn guest ran and returned; go back to the TUI
+			if rc == 0 && !isKVMImage(svc, res.Boot.Image) && inWSL() && wslRunsInProcess(svc, res.Boot.Image) {
+				continue // WSL: the nspawn guest / QEMU VM ran and returned; go back to the TUI
 			}
 			if rc == 0 && !isKVMImage(svc, res.Boot.Image) {
 				return 0 // kexec / switch-root handoff: this process is done
@@ -128,6 +128,10 @@ func runTUI(args []string, out, errw io.Writer) int {
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		case tui.ResAttach:
 			_ = runBootWSLShell(shellAttachArgs(svc, res.Boot), out, errw)
+			if r, err := config.Load(svc.cfgPath, filepath.Join(svc.imageDir(res.Boot.Image), "image.yaml")); err == nil && isVMImage(r) && running(boot.SnapKey(res.Boot.Image, res.Boot.Index)) {
+				fmt.Fprint(out, "\r\nPress Enter to return to the TUI... ") // the connection info of a running VM would flash by
+				bufio.NewReader(os.Stdin).ReadString('\n')
+			}
 			continue // return to the TUI after the shell exits
 		default:
 			return tuiExitQuit
@@ -177,7 +181,7 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		// WSL adaptation: containers cannot switch_root (that would tear down the
 		// WSL initramfs), so boot them with boot-wsl (systemd-nspawn on the shared
 		// WSL kernel) instead of runBoot. VM images still go through runBoot/kvm.
-		if isContainerImage(s, req.Image) {
+		if wslRunsInProcess(s, req.Image) {
 			args = append(args, "--accept-defaults")
 			rc = runBootWSL(args, out, errw)
 		} else {
@@ -211,6 +215,16 @@ func shellAttachArgs(s *realSvc, req tui.BootRequest) []string {
 		a = append(a, "--data-root", s.dataRoot)
 	}
 	return a
+}
+
+// wslRunsInProcess reports whether boot-wsl runs the image (nspawn container, or a qcow2-chain VM under QEMU) and
+// returns to the TUI afterwards.
+func wslRunsInProcess(s *realSvc, image string) bool {
+	if isContainerImage(s, image) {
+		return true
+	}
+	res, err := config.Load(s.cfgPath, filepath.Join(s.imageDir(image), "image.yaml"))
+	return err == nil && res.Image != nil && isVMImage(res) && res.Image.Snapshots.Mode == "qcow2-chain"
 }
 
 // isContainerImage reports whether the image is a container/OCI type (not a VM).
@@ -657,8 +671,8 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	}
 	var out []tui.CatalogItem
 	for _, i := range cat.Find(simplestreams.Query{Arch: "amd64"}) {
-		if inWSL() && i.Kind() == "vm" {
-			continue // WSL: boot-wsl is container-only (VM pull would fail: no kexec / qemu-img)
+		if inWSL() && i.Kind() == "vm" && !wslVMSupported() {
+			continue // WSL without the bundled QEMU: a VM could be pulled but not run
 		}
 		out = append(out, tui.CatalogItem{OS: strings.ToLower(i.OS), Release: i.Release, Variant: i.Variant, Arch: i.Arch, Kind: i.Kind(), Version: i.Version, Size: i.Root.Size})
 	}
@@ -976,6 +990,9 @@ func (s *realSvc) Instances(image string) []tui.InstanceRow {
 	for n := range idx {
 		key := boot.SnapKey(image, n)
 		row := tui.InstanceRow{Index: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key)), Exists: fileExists(filepath.Join(s.snapRoot, key, "tree.json"))}
+		if v, ok := readVMInfo(key); ok && row.Running { // a running VM: how to reach its desktop
+			row.Note = vmNote(v)
+		}
 		if st, err := snapmgr.Open(s.snapRoot, key, false); err == nil && row.Exists {
 			row.Snaps = len(st.Tree.Labels())
 		}
@@ -986,3 +1003,18 @@ func (s *realSvc) Instances(image string) []tui.InstanceRow {
 }
 
 var _ tui.InstanceInfoer = (*realSvc)(nil)
+
+// vmNote is the one-line "how to reach it" text of a running VM.
+func vmNote(v vmInfo) string {
+	var p []string
+	switch {
+	case v.Web != "":
+		p = append(p, "desktop "+v.Web)
+	case v.Spice != "":
+		p = append(p, "spice "+v.Spice)
+	}
+	if v.VNC != "" {
+		p = append(p, "vnc "+v.VNC)
+	}
+	return strings.Join(append(p, "ssh "+v.SSH, "rdp "+v.RDP), "   ")
+}

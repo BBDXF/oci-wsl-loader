@@ -1,0 +1,155 @@
+// Package wslvm builds the QEMU/KVM command line used to run a VM image inside WSL2
+// (nested KVM, headless): UEFI firmware, a virtio disk backed by the instance's qcow2
+// layer chain, QEMU user-mode networking with a few port forwards, and the desktop
+// exposed through QEMU's own VNC server (with a websocket, so a browser can show it) or
+// SPICE. The serial console stays on the terminal that started the VM.
+package wslvm
+
+import (
+	"fmt"
+	"path/filepath"
+	"strconv"
+	"strings"
+)
+
+// FwDir is where the rootfs ships the QEMU firmware and data files.
+const FwDir = "/usr/share/omloader/qemu"
+
+// Display modes.
+const (
+	DisplayVNC   = "vnc"
+	DisplaySpice = "spice"
+	DisplayNone  = "none"
+)
+
+// Ports are the host (WSL localhost) ports of one instance. WSL forwards listeners on
+// localhost to Windows, so everything below is reachable as localhost:<port> from Windows.
+type Ports struct {
+	VNC   int // raw VNC (QEMU -vnc display N => 5900+N)
+	WS    int // VNC over websocket (QEMU: 5700+N)
+	Web   int // the embedded noVNC web page
+	Spice int // SPICE
+	SSH   int // -> guest :22
+	RDP   int // -> guest :3389
+}
+
+// PortsFor derives the ports of instance index (0 = the first instance).
+func PortsFor(index int) Ports {
+	return Ports{VNC: 5900 + index, WS: 5700 + index, Web: 6080 + index, Spice: 5930 + index, SSH: 2222 + index, RDP: 13389 + index}
+}
+
+// Config describes one VM run.
+type Config struct {
+	Name     string // instance key (<image> or <image>-N)
+	Index    int
+	Disk     string // the live qcow2 layer
+	Vars     string // writable copy of the UEFI variable store
+	MemMiB   int
+	CPUs     int
+	Display  string
+	FwDir    string // "" = FwDir
+	QMP      string // unix socket path of the QMP monitor ("" = none)
+	Binary   string // "" = qemu-system-x86_64
+	NoKVM    bool   // tests: run without KVM acceleration
+	Hostname string
+}
+
+// Defaults for unset values.
+const (
+	DefaultMemMiB = 2048
+	MaxAutoCPUs   = 4
+)
+
+func (c Config) fw() string {
+	if c.FwDir != "" {
+		return c.FwDir
+	}
+	return FwDir
+}
+
+// Args is the qemu-system-x86_64 argument list (without the binary).
+func (c Config) Args() ([]string, error) {
+	if c.Name == "" || c.Disk == "" || c.Vars == "" {
+		return nil, fmt.Errorf("vm: name, disk and vars are required")
+	}
+	mem, cpus := c.MemMiB, c.CPUs
+	if mem <= 0 {
+		mem = DefaultMemMiB
+	}
+	if cpus <= 0 {
+		cpus = 1
+	}
+	fw := c.fw()
+	p := PortsFor(c.Index)
+	accel := "kvm"
+	if c.NoKVM {
+		accel = "tcg"
+	}
+	a := []string{
+		"-name", c.Name,
+		"-L", fw,
+		"-machine", "q35,accel=" + accel,
+		"-cpu", map[bool]string{true: "max", false: "host"}[c.NoKVM],
+		"-smp", strconv.Itoa(cpus),
+		"-m", strconv.Itoa(mem),
+		"-drive", "if=pflash,format=raw,unit=0,readonly=on,file=" + filepath.Join(fw, "OVMF_CODE.fd"),
+		"-drive", "if=pflash,format=raw,unit=1,file=" + c.Vars,
+		// virtio-scsi like LXD: the guest sees /dev/sda (its first-boot root growing expects that name)
+		"-drive", "file=" + c.Disk + ",format=qcow2,if=none,id=disk0,discard=unmap",
+		"-device", "virtio-scsi-pci,id=scsi0",
+		"-device", "scsi-hd,bus=scsi0.0,drive=disk0,bootindex=0",
+		// LXD/Incus guest images look for this virtio port (their agent is not run here, but the directory must exist)
+		"-device", "virtio-serial-pci,id=vserial0",
+		"-chardev", "null,id=incus-agent",
+		"-device", "virtserialport,bus=vserial0.0,chardev=incus-agent,name=org.linuxcontainers.incus",
+		"-netdev", fmt.Sprintf("user,id=net0,hostfwd=tcp:127.0.0.1:%d-:22,hostfwd=tcp:127.0.0.1:%d-:3389", p.SSH, p.RDP),
+		"-device", "virtio-net-pci,netdev=net0",
+		"-object", "rng-random,id=rng0,filename=/dev/urandom",
+		"-device", "virtio-rng-pci,rng=rng0",
+		"-device", "qemu-xhci", "-device", "usb-tablet", "-device", "usb-kbd",
+		"-nodefaults", "-no-user-config",
+		"-serial", "mon:stdio",
+	}
+	switch c.Display {
+	case "", DisplayVNC:
+		a = append(a, "-display", "none", "-device", "VGA,vgamem_mb=32",
+			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on", p.VNC-5900))
+	case DisplaySpice:
+		a = append(a, "-display", "none", "-device", "qxl-vga,vgamem_mb=32",
+			"-spice", fmt.Sprintf("addr=127.0.0.1,port=%d,disable-ticketing=on", p.Spice),
+			"-chardev", "spicevmc,id=vdagent,name=vdagent",
+			"-device", "virtserialport,bus=vserial0.0,chardev=vdagent,name=com.redhat.spice.0")
+	case DisplayNone:
+		a = append(a, "-display", "none")
+	default:
+		return nil, fmt.Errorf("vm: unknown display %q", c.Display)
+	}
+	if c.QMP != "" {
+		a = append(a, "-qmp", "unix:"+c.QMP+",server=on,wait=off")
+	}
+	return a, nil
+}
+
+// Banner tells the user how to reach the VM (printed before the serial console takes the terminal).
+func (c Config) Banner() string {
+	p := PortsFor(c.Index)
+	var b strings.Builder
+	fmt.Fprintf(&b, "omloader: VM %s (instance #%d) starting under QEMU/KVM — %d MiB, %d CPU(s)\n", c.Name, c.Index, orInt(c.MemMiB, DefaultMemMiB), orInt(c.CPUs, 1))
+	switch c.Display {
+	case "", DisplayVNC:
+		fmt.Fprintf(&b, "  desktop in your browser : http://localhost:%d/\n", p.Web)
+		fmt.Fprintf(&b, "  VNC client              : localhost:%d\n", p.VNC)
+	case DisplaySpice:
+		fmt.Fprintf(&b, "  SPICE client (virt-viewer): spice://localhost:%d\n", p.Spice)
+	}
+	fmt.Fprintf(&b, "  forwarded to the guest  : localhost:%d -> :22 (ssh)   localhost:%d -> :3389 (rdp, if the guest runs xrdp)\n", p.SSH, p.RDP)
+	fmt.Fprintf(&b, "  serial console          : this terminal (Ctrl-A X powers the VM off; Ctrl-A C switches to the QEMU monitor)\n")
+	return b.String()
+}
+
+func orInt(v, d int) int {
+	if v <= 0 {
+		return d
+	}
+	return v
+}

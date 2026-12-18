@@ -5,6 +5,9 @@
 # 用：bash scripts/build-minimal-rootfs.sh
 #   引擎不存在/源码较新时自动构建静态二进制；有 sudo 用 sudo tar（root 属主），
 #   无 sudo 时退回 --owner=0 --group=0 打包并打印提示；sanity chroot 走 userns（无需 root）。
+#   QEMU_PREFIX=<dir> 可选：QEMU 栈（二进制/libs/固件，见 2b2 节）从这样一个
+#   文件系统根布局的目录取（usr/bin/qemu-system-x86_64、usr/lib、usr/share/...），
+#   优先于宿主 PATH；ldd 用 LD_LIBRARY_PATH=$QEMU_PREFIX/usr/lib 解析。
 #
 # 说明：本项目核心卖点是"LXD/OCI 镜像附加到 WSL kernel 直接启动 + 快照 + TUI"。
 # 这个 rootfs 就是用户的"发行版"：busybox 基础 + 静态 omloader 引擎，
@@ -16,6 +19,9 @@ STAGE="$ROOT/build/wsl-rootfs"
 DIST="$ROOT/dist"
 OMBIN="$ROOT/omloader/omloader-static"
 ENGINE_SRC="$ROOT/omloader"
+# optional: filesystem-root-style dir the QEMU stack is sourced from (section 2b2)
+QEMU_PREFIX="${QEMU_PREFIX:-}"
+QEMU_PREFIX="${QEMU_PREFIX%/}"
 
 # helper: staging runs as the current user; only the final tar (root-owned files in
 # the archive) and the chroot sanity check want privileges. With sudo available use it;
@@ -38,6 +44,30 @@ in_chroot() { # run a command inside the staged rootfs (userns when not root; /d
     echo "WARNING: no sudo and no user namespaces; skipping chroot sanity check" >&2
     return 0
   fi
+}
+
+# helper: bundle one shared library — and its full recursive ldd closure — into
+# the staged rootfs at the same path it has on the build host. Dedupes by
+# canonical path, so core libs already staged (libc/ld.so/libm/libpthread class)
+# are not re-copied. Libraries found under $QEMU_PREFIX are staged at their
+# in-rootfs path (usr/lib/...) instead of the absolute build-host path.
+declare -A LIB_SEEN
+bundle_dep() {
+  local lib="$1" rel canon dep
+  [ -e "$lib" ] || return 0
+  if [ -n "$QEMU_PREFIX" ] && [ "${lib#$QEMU_PREFIX/}" != "$lib" ]; then
+    rel="${lib#$QEMU_PREFIX/}"
+  else
+    rel="${lib#/}"
+  fi
+  canon="$(readlink -f "$lib")"
+  if [ -n "${LIB_SEEN[$canon]:-}" ]; then return 0; fi
+  LIB_SEEN[$canon]=1
+  install -Dm755 "$lib" "$STAGE/$rel"
+  # ldd lines look like "<tab>libz.so.1 => /usr/lib/libz.so.1 (0x...)": take the resolved path
+  for dep in $(ldd "$lib" 2>/dev/null | awk '$2=="=>" && $3 ~ /^\// {print $3}'); do
+    bundle_dep "$dep"
+  done
 }
 
 echo "==================== 1. prerequisites ===================="
@@ -128,19 +158,6 @@ if [ -n "$NSPAWN" ]; then
   # can't see these. Bundle their full recursive closure, else guest boots fail
   # with "mangle mount options: Operation not supported" (libmount) or
   # "Failed to determine supported controllers" (libsystemd/cgroup).
-  declare -A LIB_SEEN
-  bundle_dep() {
-    local lib="$1" canon dep
-    [ -e "$lib" ] || return 0
-    canon="$(readlink -f "$lib")"
-    if [ -n "${LIB_SEEN[$canon]:-}" ]; then return 0; fi
-    LIB_SEEN[$canon]=1
-    install -Dm755 "$lib" "$STAGE/${lib#/}"
-    # ldd lines look like "<tab>libz.so.1 => /usr/lib/libz.so.1 (0x...)": take the resolved path
-    for dep in $(ldd "$lib" 2>/dev/null | awk '$2=="=>" && $3 ~ /^\// {print $3}'); do
-      bundle_dep "$dep"
-    done
-  }
   for soname in libmount.so.1 libblkid.so.1 libsystemd.so.0 libgcc_s.so.1; do
     # awk reads the whole cache (no early `exit`): an early exit would SIGPIPE
     # ldconfig -> pipefail -> set -e aborts the script (rc=141).
@@ -187,6 +204,183 @@ if [ -n "$NSPAWN" ]; then
   fi
 else
   echo "WARNING: systemd-nspawn not found on host; guest boots in this distro will fail"
+fi
+
+echo "==================== 2b2. bundle QEMU/KVM stack (VM image boots) ===================="
+# The omloader engine boots VM images inside WSL2 with QEMU + KVM (nested KVM
+# works on WSL2). The tarball IS the distro, so the stack must live in it:
+#   /usr/bin/qemu-system-x86_64, /usr/bin/qemu-img (+ /usr/bin/qemu-io when
+#     present — cheap) and the full shared-library closure of each, staged at
+#     the same host paths (bundle_dep dedupes by canonical path, so libc/ld.so
+#     core libs already staged by the nspawn bundle above are not re-copied)
+#   /usr/share/omloader/qemu — firmware/data dir: bios-256k.bin, all
+#     vgabios-*.bin, kvmvapic.bin, linuxboot_dma.bin, efi-*.rom, keymaps/,
+#     plus OVMF as OVMF_CODE.fd / OVMF_VARS.fd (4M non-secure-boot variants
+#     preferred: Arch edk2 OVMF_CODE.4m.fd under /usr/share/edk2/x64, Ubuntu
+#     ovmf OVMF_CODE_4M.fd under /usr/share/OVMF; non-4M names as fallback;
+#     CODE is front-padded to 4 MiB — QEMU's -bios loader needs a 64 KiB
+#     multiple with the reset vector at the file end, and the 4 MiB target
+#     also keeps the pflash NVRAM PCD inside the CODE chip, not in VARS data)
+#   the QEMU module dir (<libdir>/qemu/*.so) — only the display/audio modules
+#     QEMU dlopen's for -display/-vga/spice; missing ones are skipped, not fatal
+# Source selection: $QEMU_PREFIX (a dir laid out like a filesystem root, with
+# usr/bin/qemu-system-x86_64, usr/lib, usr/share/...) takes precedence over the
+# host PATH; when set, ldd runs with LD_LIBRARY_PATH=$QEMU_PREFIX/usr/lib and
+# prefix libs are staged at their /usr/lib path; host libs bundle as usual.
+# Candidate dirs differ per distro (Arch: /usr/share/qemu, /usr/lib/qemu;
+# Ubuntu: /usr/share/qemu + /usr/share/seabios + /usr/share/vgabios,
+# /usr/lib/x86_64-linux-gnu/qemu, /usr/share/OVMF) — first existing wins.
+# No qemu anywhere: WARNING (not an error), like mksquashfs.
+qm_find_bin() { # $1=basename → $QEMU_PREFIX/usr/bin first, then the host PATH
+  if [ -n "$QEMU_PREFIX" ] && [ -x "$QEMU_PREFIX/usr/bin/$1" ]; then
+    echo "$QEMU_PREFIX/usr/bin/$1"
+  else
+    command -v "$1" 2>/dev/null || true
+  fi
+}
+QEMU_SYS="$(qm_find_bin qemu-system-x86_64)"
+QEMU_IMGB="$(qm_find_bin qemu-img)"
+QEMU_IODB="$(qm_find_bin qemu-io)"
+if [ -z "$QEMU_SYS" ]; then
+  echo "WARNING: qemu-system-x86_64 not found on the build host (set QEMU_PREFIX, or apt install qemu-system-x86 qemu-utils ovmf seabios / pacman -S qemu-base qemu-arch-extra...): VM image boots inside the distro will fail"
+else
+  if [ -n "$QEMU_PREFIX" ] && [ ! -x "$QEMU_PREFIX/usr/bin/qemu-system-x86_64" ]; then
+    echo "  note: QEMU_PREFIX=$QEMU_PREFIX has no usr/bin/qemu-system-x86_64; using the host PATH"
+  fi
+  QEMU_KB0="$(du -sk "$STAGE" | awk '{print $1}')"
+  # ldd must resolve the prefix build's own libs: LD_LIBRARY_PATH points at the
+  # prefix lib dirs for the whole section (every ldd inside bundle_dep sees it).
+  QEMU_LD_SAVED="${LD_LIBRARY_PATH:-}"
+  if [ -n "$QEMU_PREFIX" ] && [ -d "$QEMU_PREFIX/usr/lib" ]; then
+    export LD_LIBRARY_PATH="$QEMU_PREFIX/usr/lib"
+    [ -d "$QEMU_PREFIX/usr/lib/x86_64-linux-gnu" ] && export LD_LIBRARY_PATH="$LD_LIBRARY_PATH:$QEMU_PREFIX/usr/lib/x86_64-linux-gnu"
+  fi
+
+  # ---- binaries + shared-library closure ----
+  for qbin in "$QEMU_SYS" "$QEMU_IMGB" "$QEMU_IODB"; do
+    { [ -n "$qbin" ] && [ -x "$qbin" ]; } || continue
+    install -Dm755 "$qbin" "$STAGE/usr/bin/$(basename "$qbin")"
+    # the program interpreter is ldd's one line without "=>"; the kernel needs
+    # it at the recorded path (the nspawn bundle usually staged it already —
+    # bundle_dep dedupes, so this is then a no-op)
+    for interp in $(ldd "$qbin" 2>/dev/null | awk '$1 ~ /^\// && $2 != "=>" {print $1}'); do
+      bundle_dep "$interp"
+    done
+    # full NEEDED closure, recursively (same ldd parse as mksquashfs above)
+    for lib in $(ldd "$qbin" 2>/dev/null | awk '$2=="=>" && $3 ~ /^\// {print $3}'); do
+      bundle_dep "$lib"
+    done
+    echo "  bundled: $(basename "$qbin") ($qbin) + library closure"
+  done
+
+  # ---- firmware/data dir: /usr/share/omloader/qemu ----
+  FWDIR="$STAGE/usr/share/omloader/qemu"
+  mkdir -p "$FWDIR"
+  # candidate dirs per kind, in order — first existing wins per file:
+  #   firmware: prefix, host Arch (/usr/share/qemu), Ubuntu/Debian
+  #             (/usr/share/seabios, /usr/share/vgabios)
+  #   OVMF:     prefix, Arch edk2 (/usr/share/edk2/x64), Ubuntu (/usr/share/OVMF)
+  qm_fw_dirs=()
+  qm_ovmf_dirs=()
+  if [ -n "$QEMU_PREFIX" ]; then
+    qm_fw_dirs+=("$QEMU_PREFIX/usr/share/qemu")
+    qm_ovmf_dirs+=("$QEMU_PREFIX/usr/share/edk2/x64" "$QEMU_PREFIX/usr/share/OVMF")
+  fi
+  qm_fw_dirs+=(/usr/share/qemu /usr/share/seabios /usr/share/vgabios)
+  qm_ovmf_dirs+=(/usr/share/edk2/x64 /usr/share/OVMF /usr/share/ovmf)
+
+  qm_fw_n=0
+  for f in bios-256k.bin kvmvapic.bin linuxboot_dma.bin; do
+    for d in "${qm_fw_dirs[@]}"; do
+      if [ -f "$d/$f" ]; then install -m644 "$d/$f" "$FWDIR/$f"; qm_fw_n=$((qm_fw_n+1)); break; fi
+    done
+  done
+  # all vgabios-*.bin and efi-*.rom: union across candidate dirs (first copy of
+  # a name wins; e.g. efi-virtio.rom + efi-e1000e.rom for the virtio/e1000e NICs)
+  for d in "${qm_fw_dirs[@]}"; do
+    for v in "$d"/vgabios-*.bin "$d"/efi-*.rom; do
+      [ -f "$v" ] || continue
+      if [ ! -e "$FWDIR/$(basename "$v")" ]; then install -m644 "$v" "$FWDIR/$(basename "$v")"; qm_fw_n=$((qm_fw_n+1)); fi
+    done
+  done
+  # keymaps dir (scancode maps; qemu -L looks for <datadir>/keymaps)
+  for d in "${qm_fw_dirs[@]}"; do
+    if [ -d "$d/keymaps" ]; then cp -a "$d/keymaps" "$FWDIR/"; break; fi
+  done
+  # OVMF UEFI firmware: prefer the 4M non-secure-boot variants
+  #   Arch: OVMF_CODE.4m.fd / OVMF_VARS.4m.fd (edk2-x86_64)
+  #   Ubuntu: OVMF_CODE_4M.fd / OVMF_VARS_4M.fd (ovmf)
+  #   fallback: OVMF_CODE.fd / OVMF_VARS.fd
+  # staged under the generic names the engine passes via -bios/pflash.
+  # Both Arch's OVMF_CODE.4m.fd and Ubuntu's OVMF_CODE_4M.fd are 3653632 bytes,
+  # which trips two separate firmware-loading rules, so CODE is front-padded
+  # with zeros to a 4 MiB target:
+  #   1. QEMU's -bios loader (hw/i386/x86-bios.c get_bios_size) rejects images
+  #      whose size isn't a multiple of 64 KiB ("could not load PC BIOS"), and
+  #      the x86 reset vector is the last 16 bytes of the image (the image is
+  #      mapped at the top of the 4 GiB address space) — so the pad must go in
+  #      front of the FV, never behind it (back-padding buries the reset vector
+  #      under zeros → silent hang).
+  #   2. The OVMF 4m build's PCDs expect the CODE FV at 4G-4M+0x84000 and the
+  #      NVRAM FV at 4G-4M; pflash chips are file-sized and mapped top-aligned,
+  #      so a CODE file ≥ 4 MiB puts the NVRAM PCD inside the CODE chip's zero
+  #      pad (empty NVRAM — boots fine) instead of into VARS data at some
+  #      offset (variable-driver garbage hang — a 16 KiB pad lands exactly
+  #      there and never boots).
+  # VARS is pflash-only (chip file-sized, FV at file offset 0) and needs no pad.
+  qm_ovmf_pad_code() { # $1=file — front-pad with zeros to a 4 MiB target
+    local sz target
+    sz="$(stat -c %s "$1")"
+    target=4194304
+    if [ "$sz" -ge "$target" ]; then target=$(( (sz + 65535) / 65536 * 65536 )); fi
+    [ "$sz" -lt "$target" ] || return 0
+    { head -c "$((target - sz))" /dev/zero; cat "$1"; } > "$1.tmp"
+    mv "$1.tmp" "$1"
+  }
+  qm_ovmf_install() { # $1=CODE|VARS
+    local kind="$1" d n
+    for d in "${qm_ovmf_dirs[@]}"; do
+      for n in "OVMF_${kind}.4m.fd" "OVMF_${kind}_4M.fd" "OVMF_${kind}.fd"; do
+        if [ -f "$d/$n" ]; then
+          install -m644 "$d/$n" "$FWDIR/OVMF_${kind}.fd"
+          if [ "$kind" = CODE ]; then qm_ovmf_pad_code "$FWDIR/OVMF_${kind}.fd"; fi
+          echo "  OVMF: $d/$n -> /usr/share/omloader/qemu/OVMF_${kind}.fd"
+          return 0
+        fi
+      done
+    done
+    echo "  WARN: no OVMF_${kind}*.fd in any candidate dir; UEFI (-bios) boots will fail"
+    return 1
+  }
+  qm_ovmf_install CODE || true
+  qm_ovmf_install VARS || true
+
+  # ---- QEMU module dir (display/audio modules QEMU dlopen's from <libdir>/qemu) ----
+  # only the ones the engine can ask for (-display spice, -vga qxl/virtio);
+  # the rest of the dir (block/char backends) is not needed. Arch splits these
+  # into separate packages, so a missing module is normal, not an error.
+  qm_mod_dirs=()
+  if [ -n "$QEMU_PREFIX" ]; then
+    qm_mod_dirs+=("$QEMU_PREFIX/usr/lib/qemu" "$QEMU_PREFIX/usr/lib/x86_64-linux-gnu/qemu")
+  fi
+  qm_mod_dirs+=(/usr/lib/qemu /usr/lib/x86_64-linux-gnu/qemu /usr/lib64/qemu)
+  qm_mods_n=0
+  for m in ui-spice-core.so chardev-spice.so audio-spice.so hw-display-qxl.so \
+           hw-display-virtio-vga.so hw-display-virtio-gpu.so hw-display-virtio-gpu-pci.so; do
+    for d in "${qm_mod_dirs[@]}"; do
+      if [ -f "$d/$m" ]; then
+        bundle_dep "$d/$m" # installs at the same host path + its library closure
+        qm_mods_n=$((qm_mods_n+1))
+        break
+      fi
+    done
+  done
+  [ "$qm_mods_n" -gt 0 ] || echo "  note: no display/audio QEMU modules found (fine for -display none / std-vga boots)"
+
+  # restore the ambient LD_LIBRARY_PATH
+  if [ -n "$QEMU_LD_SAVED" ]; then export LD_LIBRARY_PATH="$QEMU_LD_SAVED"; else unset LD_LIBRARY_PATH; fi
+  QEMU_KB1="$(du -sk "$STAGE" | awk '{print $1}')"
+  echo "qemu stack: $qm_fw_n firmware files + $qm_mods_n modules; stage grew by $(( (QEMU_KB1 - QEMU_KB0) / 1024 )) MiB"
 fi
 
 echo "==================== 2c. nspawn runtime fixtures ===================="

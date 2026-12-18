@@ -161,8 +161,9 @@ type InstanceRow struct {
 	Index   int  // 0 = the image's first instance (key <image>), N = <image>-N
 	Exists  bool // has a snapshot tree on disk (booted at least once)
 	Running bool
-	Size    int64 // bytes of its snapshot tree / write layers
-	Snaps   int   // snapshots in its tree
+	Size    int64  // bytes of its snapshot tree / write layers
+	Snaps   int    // snapshots in its tree
+	Note    string // running VM: how to reach its desktop (shown while the row is selected)
 }
 
 // InstanceInfoer is the optional capability to list the parallel instances of an

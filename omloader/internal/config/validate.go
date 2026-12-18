@@ -231,6 +231,25 @@ func (r *Resolved) Validate() ErrorList {
 			add("image.snapshots.mode", "type %s requires overlayfs, got %q", img.Type, img.Snapshots.Mode)
 		}
 	}
+	if v := img.VM; v != nil {
+		if v.Display != "" {
+			enum("image.vm.display", v.Display, "vnc", "spice", "none")
+		}
+		if v.Firmware != "" {
+			enum("image.vm.firmware", v.Firmware, "uefi")
+		}
+		if v.CPUs < 0 || v.CPUs > 256 {
+			add("image.vm.cpus", "must be 0 (auto) or 1..256, got %d", v.CPUs)
+		}
+		if v.Memory != "" {
+			if b, err := ParseSize(v.Memory); err != nil || b < 128<<20 {
+				add("image.vm.memory", "%q: want a size of at least 128M (e.g. 4G)", v.Memory)
+			}
+		}
+		if img.Type != "lxd-vm" && img.Type != TypeKVMVM {
+			add("image.vm", "the vm: block is only valid for VM images (this image is %q)", img.Type)
+		}
+	}
 	if img.KVM != nil && img.Type != TypeKVMVM {
 		add("image.kvm", "the kvm: block is only valid for type kvm-vm (this image is %q)", img.Type)
 	}

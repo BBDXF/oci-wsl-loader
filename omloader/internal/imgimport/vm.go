@@ -65,10 +65,9 @@ func compressVM(o Options, tmp string, y map[string]any) (map[string]any, error)
 	return y, nil
 }
 
-func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
-	if o.Runner == nil {
-		return nil, fmt.Errorf("no runner")
-	}
+// findLXDVMDisk locates the disk of an LXD VM image (+ the metadata tarball) and returns the disk path and the guest
+// template paths from metadata.yaml; it refuses a non-x86_64 image.
+func findLXDVMDisk(o Options) (disk string, templates []string, err error) {
 	disk, meta := o.Path, ""
 	if st, err := os.Stat(o.Path); err == nil && st.IsDir() {
 		disk = ""
@@ -79,14 +78,14 @@ func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
 			}
 		}
 		if disk == "" {
-			return nil, fmt.Errorf("no disk.qcow2 in %s", o.Path)
+			return "", nil, fmt.Errorf("no disk.qcow2 in %s", o.Path)
 		}
 	} else if strings.HasSuffix(o.Path, ".tar.xz") {
 		meta = o.Path
 		disk = filepath.Join(filepath.Dir(o.Path), "disk.qcow2")
 	}
 	if _, err := os.Stat(disk); err != nil {
-		return nil, fmt.Errorf("lxd vm disk: %w", err)
+		return "", nil, fmt.Errorf("lxd vm disk: %w", err)
 	}
 	if meta == "" {
 		for _, n := range []string{"lxd.tar.xz", "incus.tar.xz"} {
@@ -96,7 +95,6 @@ func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
 			}
 		}
 	}
-	var templates []string
 	if meta != "" {
 		if mb, err := readMetadata(o, meta); err == nil {
 			templates = TemplatePaths(mb)
@@ -104,9 +102,20 @@ func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
 				Architecture string `yaml:"architecture"`
 			}
 			if yaml.Unmarshal(mb, &md) == nil && md.Architecture != "" && md.Architecture != "x86_64" && md.Architecture != "amd64" {
-				return nil, fmt.Errorf("lxd image architecture %q is not x86_64", md.Architecture)
+				return "", nil, fmt.Errorf("lxd image architecture %q is not x86_64", md.Architecture)
 			}
 		}
+	}
+	return disk, templates, nil
+}
+
+func importLXDVMRaw(o Options, tmp string) (map[string]any, error) {
+	if o.Runner == nil {
+		return nil, fmt.Errorf("no runner")
+	}
+	disk, templates, err := findLXDVMDisk(o)
+	if err != nil {
+		return nil, err
 	}
 	raw := filepath.Join(tmp, "base.raw")
 	if err := checkConvertSpace(o, disk, raw); err != nil {
@@ -299,4 +308,29 @@ func convertError(err error, out, raw string) error {
 		return fmt.Errorf("qemu-img convert failed: %s (out of space on %s, %s free; a raw VM disk is its full virtual size: free space or grow the images partition, or set --tmp to a larger filesystem)", msg, filepath.Dir(raw), free)
 	}
 	return fmt.Errorf("qemu-img convert failed: %s", msg)
+}
+
+// importLXDVMQcow2 imports an LXD VM disk as a qcow2 base for the qcow2-chain snapshot mode (no kernel probing: the
+// guest boots through UEFI with its own bootloader, QEMU runs it). The disk is re-encoded uncompressed so reads
+// through the snapshot chain stay fast.
+func importLXDVMQcow2(o Options, tmp string) (map[string]any, error) {
+	if o.Runner == nil {
+		return nil, fmt.Errorf("no runner")
+	}
+	disk, templates, err := findLXDVMDisk(o)
+	if err != nil {
+		return nil, err
+	}
+	base := filepath.Join(tmp, "base.qcow2")
+	fmt.Fprintf(o.Warn, "import: [1/1] converting the VM disk to the qcow2 base (qemu-img convert)\n")
+	if out, err := o.Runner.Run("qemu-img", "convert", "-O", "qcow2", disk, base); err != nil {
+		os.Remove(base)
+		return nil, convertError(err, out, base)
+	}
+	y := map[string]any{"name": o.Name, "type": "lxd-vm", "format": "qcow2", "base": "base.qcow2",
+		"snapshots": map[string]any{"mode": "qcow2-chain"}, "vm": map[string]any{"display": "vnc"}}
+	if len(templates) > 0 {
+		y["lxd_templates"] = templates
+	}
+	return y, nil
 }

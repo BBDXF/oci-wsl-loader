@@ -93,6 +93,9 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 			*ir = g.Config.Storage.Images.Path
 		}
 	}
+	if res, err := config.Load(*cfg, filepath.Join(*ir, *image, "image.yaml")); err == nil && isVMImage(res) {
+		return shellVM(*image, *index, *cfg, *ir, *sr, out, errw)
+	}
 	if *nspawn != "echo" {
 		if err := preflightBootWSL(*nspawn, filepath.Join(*ir, *image)); err != nil {
 			return fail(err)
@@ -322,4 +325,35 @@ func isAllDigits(s string) bool {
 		}
 	}
 	return true
+}
+
+// shellVM is `shell` for a VM image: a running VM keeps its serial console on the terminal that started it, so
+// attaching shows how to reach it (browser desktop, VNC, ssh, rdp); a stopped one is booted here.
+func shellVM(image string, index int, cfg, ir, sr string, out, errw io.Writer) int {
+	key := boot.SnapKey(image, index)
+	if v, ok := readVMInfo(key); ok && running(key) {
+		fmt.Fprintf(out, "VM %s is running (pid %d). Its serial console is on the terminal that started it; connect with:\n", key, v.PID)
+		if v.Web != "" {
+			fmt.Fprintf(out, "  desktop in your browser : %s\n", v.Web)
+		}
+		if v.VNC != "" {
+			fmt.Fprintf(out, "  VNC client              : %s\n", v.VNC)
+		}
+		if v.Spice != "" {
+			fmt.Fprintf(out, "  SPICE client            : %s\n", v.Spice)
+		}
+		fmt.Fprintf(out, "  ssh                     : %s   rdp: %s\n", v.SSH, v.RDP)
+		return 0
+	}
+	a := []string{"--image", image, "--index", fmt.Sprint(index)}
+	if cfg != "" {
+		a = append(a, "-c", cfg)
+	}
+	if ir != "" {
+		a = append(a, "--images-root", ir)
+	}
+	if sr != "" {
+		a = append(a, "--snap-root", sr)
+	}
+	return runBootWSL(a, out, errw)
 }

@@ -26,10 +26,10 @@ jobs:
         working-directory: omloader
         run: CGO_ENABLED=0 go build -o omloader-static ./cmd/omloader
 
-      - name: Install systemd-container + squashfs-tools (bundled into the distro rootfs)
+      - name: Install bundle deps: systemd-container, squashfs-tools, QEMU/KVM stack (bundled into the distro rootfs)
         run: |
           sudo apt-get update
-          sudo apt-get install -y systemd-container squashfs-tools
+          sudo apt-get install -y systemd-container squashfs-tools qemu-system-x86 qemu-utils ovmf seabios
 
       - name: Build minimal rootfs (oci-wsl-loader distro tarball)
         run: sudo bash scripts/build-minimal-rootfs.sh

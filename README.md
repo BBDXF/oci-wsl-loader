@@ -40,6 +40,7 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 - **独立系统启动**：容器/rootfs 挂成只读 base + overlayfs COW，nspawn 在共享 WSL 内核上启动 guest 自己的 init。
 - **快照与回滚**：COW 快照，回滚 = 删 COW 层，几秒还原。
 - **在线拉取**：simplestreams（linuxcontainers / Ubuntu）和 **WSL 官方发行版源**（微软 `wsl --list --online` 同一份目录：Ubuntu、Debian、Kali、Arch、Fedora、openSUSE、AlmaLinux 等）拉真实发行版，sha256 校验；也能导入本地 `wsl --export` 的 rootfs。
+- **虚拟机镜像（嵌套 KVM）**：LXD VM 镜像（含带桌面的 Ubuntu 等）在 WSL 里用 QEMU/KVM 运行，同样有只读 base + 快照树（qcow2 backing 链）、多实例；桌面通过 QEMU 原生 VNC 输出，**浏览器直接打开 `http://localhost:6080/`**（内置 noVNC，免装客户端），也可用 VNC / SPICE 客户端或 guest 里的 xrdp + `mstsc`。需要 `.wslconfig` 里 `nestedVirtualization=true`。
 - **多实例并行**：同一镜像按 `--index N` 开多个独立实例，各有挂载点与持久快照树。
 - **Shell 直达**：`omloader shell <镜像>`（别名 `s`）一条命令进入 guest shell，像 `wsl -d`。
 - **管理 TUI**：列表 / 快照树 / 拉取 / 多实例附加，都在一个界面完成。
@@ -75,7 +76,7 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 ## 限制
 
 - **只支持系统镜像**：LXD / 完整系统 rootfs（有自己的 init）。Docker Hub 应用容器镜像（单进程、靠 entrypoint、需端口映射）不在范围内，默认隐藏；引擎里的 `pull docker:` 代码仍保留，在自己的 `sources.yaml` 里把 `dockerhub` 设为 `enabled: true` 可恢复（需自备 `crane`，实验性）。
-- **共享 WSL 内核**：guest 用 WSL 内核，需要自定义内核 / 内核隔离的场景不支持（那是 KVM 二期方向）。
+- **容器 guest 共享 WSL 内核**；需要自己的内核 / 内核隔离 / 图形桌面请用 VM 镜像（QEMU/KVM，无 GPU 加速，软件渲染）。
 - **启动需 root**：管理（拉取/快照/TUI）免 root；启动 guest（挂载 + nspawn）需 root。
 - **无 GPU / 桌面加速**：跑 WSLg 桌面需在 guest 内自行复刻 Mesa D3D12 图形栈。
 - **架构绑定**：最小 rootfs 捆绑的 nspawn 来自构建宿主（Arch），产物跨架构需在对应宿主重跑构建脚本。

@@ -326,7 +326,9 @@ func (m *Model) drawImages(c *Canvas) {
 	}
 	m.drawScroll(c, w-1, 2, vis, len(fl), m.itop)
 	if im := m.images[m.isel]; m.isub > 0 {
-		// instance row: nothing extra
+		if _, in, ok := m.curInstance(); ok && in.Note != "" {
+			c.Put(1, m.H-3, trunc(in.Note, w-2), StCur)
+		}
 	} else if im.Err != "" {
 		c.Put(1, m.H-3, trunc(im.Err, w-2), StErr)
 	} else if isKVM(im) {

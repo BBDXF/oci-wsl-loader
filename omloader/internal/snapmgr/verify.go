@@ -96,7 +96,7 @@ func (s *Store) Verify(o VerifyOptions) []Problem {
 	if s.Mode == ModeNone {
 		return ps
 	}
-	known := map[string]bool{"tree.json": true, "tree.json.tmp": true, "in-use.json": true}
+	known := map[string]bool{"tree.json": true, "tree.json.tmp": true, "in-use.json": true, "in-use.lock": true, "vars.fd": true} // vars.fd: the UEFI variable store of a WSL VM instance
 	for _, n := range t.Names() {
 		switch s.Mode {
 		case ModeDM:
