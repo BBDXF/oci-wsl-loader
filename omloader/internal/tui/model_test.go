@@ -753,6 +753,12 @@ func TestImagesEnterBootsCurrentImmediately(t *testing.T) {
 		t.Fatalf("e = ephemeral: %+v", m.Result())
 	}
 	m, _ = newModel(t, true)
+	m.Update(R('j'))
+	m.Update(R('n'))
+	if b := m.Result().Boot; b.Image != "deb" || b.Index != 1 {
+		t.Fatalf("n = new parallel instance: %+v", m.Result())
+	}
+	m, _ = newModel(t, true)
 	m.Update(R('o'))
 	if m.Screen != ScrDetail || m.Done() {
 		t.Fatal("o opens the snapshot tree")

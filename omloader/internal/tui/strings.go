@@ -74,7 +74,7 @@ func English() Strings {
 		AppName: "OCI Metal Loader",
 		Tabs:    []string{"Images", "Pull", "Storage", "Network", "Settings"},
 
-		HintImages:   "Enter:boot  o:snapshots  Space/m:menu  e:ephemeral  r:refresh  S:shell  ?:help",
+		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  e:ephemeral  S:shell  ?:help",
 		HintDetail:   "Enter:boot  Space/m:menu  e:ephemeral  s:snapshot  r:revert  d:delete  ?:help",
 		HintPull:     "Enter:load catalog  m:mirror  t:test  /:search  r:reload  Tab:tabs  Esc:back  ?:help",
 		HintStorage:  "c:create/grow store file  r:refresh  1-5:tabs  ?:help",
@@ -152,6 +152,7 @@ func English() Strings {
 			{"Images", []string{
 				"Enter       boot the image at once (continues current, no confirmation)",
 				"o / Right   open the snapshot tree (Left, h, Backspace, Esc: back)   e  boot a throwaway copy (ephemeral)",
+				"n           boot a NEW parallel instance (own filesystem, hostname <image>-N; runs beside the others)",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
 				"S shell, P power, 1-5 tabs, q / Esc quit.  The image booted last is preselected (boot.remember_last).",
 			}},

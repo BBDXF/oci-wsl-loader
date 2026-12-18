@@ -252,6 +252,11 @@ func (m *Model) imagesKey(k Key, act string) {
 		if len(m.images) > 0 {
 			m.bootNow(m.images[m.isel].Name, "current", true)
 		}
+	case k.Rune == 'n' && k.Name == "":
+		if len(m.images) > 0 {
+			name := m.images[m.isel].Name
+			m.newInstance(name, m.runningOfImage(name)) // parallel instance: own filesystem layer and hostname
+		}
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		m.imageMenu()
 	case k.Rune == 'a' && k.Name == "":

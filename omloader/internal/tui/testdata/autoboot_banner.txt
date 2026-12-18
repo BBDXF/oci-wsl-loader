@@ -21,4 +21,4 @@ deb             lxd-vm        2.0 GiB   -        0     base         -
 
 
  Booting alpine (current) in 7 s -- press any key to cancel
- Enter:boot  o:snapshots  Space/m:menu  e:ephemeral  r:refresh  S:shell  ?:help
+ Enter:boot  n:new  o:snapshots  Space/m:menu  e:ephemeral  S:shell  ?:help
