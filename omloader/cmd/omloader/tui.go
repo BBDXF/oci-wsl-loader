@@ -1016,5 +1016,9 @@ func vmNote(v vmInfo) string {
 	if v.VNC != "" {
 		p = append(p, "vnc "+v.VNC)
 	}
-	return strings.Join(append(p, "ssh "+v.SSH, "rdp "+v.RDP), "   ")
+	p = append(p, "ssh "+v.SSH, "rdp "+v.RDP)
+	if v.Pass != "" {
+		p = append(p, "password "+v.Pass)
+	}
+	return strings.Join(p, "   ")
 }

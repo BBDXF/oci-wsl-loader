@@ -12,6 +12,7 @@ package novnc
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -29,19 +30,25 @@ var webFS embed.FS
 // from "/". The root path returns a small generated index page whose script
 // redirects to vnc.html with autoconnect settings pointing at the VNC
 // websocket on port wsPort. There are no directory listings.
-func Handler(wsPort int) http.Handler {
+func Handler(wsPort int) http.Handler { return HandlerPassword(wsPort, "") }
+
+// HandlerPassword is Handler for a VNC server that needs a password: the generated index passes it to noVNC
+// (the &password= query parameter) so the page connects without asking. The password is only meant for
+// passwords that are public by design (the loader's default account password); leave it empty to make noVNC prompt.
+func HandlerPassword(wsPort int, password string) http.Handler {
 	web, err := fs.Sub(webFS, "web")
 	if err != nil {
 		// fs.Sub only fails for a root that is not a directory; webFS is
 		// an embed.FS, so this is unreachable.
 		return http.NotFoundHandler()
 	}
-	return &webHandler{fsys: web, wsPort: wsPort}
+	return &webHandler{fsys: web, wsPort: wsPort, password: password}
 }
 
 type webHandler struct {
-	fsys   fs.FS
-	wsPort int
+	fsys     fs.FS
+	wsPort   int
+	password string
 }
 
 func (h *webHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +66,7 @@ func (h *webHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// up; ValidPath then rejects anything still escaping the root.
 	name := strings.Trim(path.Clean(p), "/")
 	if name == "" {
-		serveIndex(w, r, h.wsPort)
+		serveIndex(w, r, h.wsPort, h.password)
 		return
 	}
 	if !fs.ValidPath(name) {
@@ -127,10 +134,11 @@ a { color: #6ea8fe; }
 <script>
 (function () {
     var wsPort = %d;
+    var password = %s;
     var target = "vnc.html?autoconnect=true&resize=scale&reconnect=true" +
         "&host=" + encodeURIComponent(location.hostname) +
         "&port=" + wsPort +
-        "&path=";
+        "&path=" + (password ? "&password=" + encodeURIComponent(password) : "");
     document.getElementById("manual").href = target;
     location.replace(target);
 })();
@@ -139,8 +147,10 @@ a { color: #6ea8fe; }
 </html>
 `
 
-func serveIndex(w http.ResponseWriter, r *http.Request, wsPort int) {
-	body := []byte(fmt.Sprintf(indexTemplate, wsPort))
+func serveIndex(w http.ResponseWriter, r *http.Request, wsPort int, password string) {
+	pw, _ := json.Marshal(password)                          // a JS string literal
+	pw = bytes.ReplaceAll(pw, []byte("<"), []byte(`\u003c`)) // never close the <script> element
+	body := []byte(fmt.Sprintf(indexTemplate, wsPort, pw))
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(body))
 }
@@ -182,14 +192,17 @@ type Server struct {
 // Serve starts a noVNC static file server on addr (e.g. "127.0.0.1:6080",
 // or ":0" for an arbitrary free port) and returns once the listener is up.
 // The server runs in the background until Close is called.
-func Serve(addr string, wsPort int) (*Server, error) {
+func Serve(addr string, wsPort int) (*Server, error) { return ServePassword(addr, wsPort, "") }
+
+// ServePassword is Serve with the VNC password handed to the page (see HandlerPassword).
+func ServePassword(addr string, wsPort int, password string) (*Server, error) {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
 	s := &Server{
 		Addr: ln.Addr().String(),
-		srv:  &http.Server{Handler: Handler(wsPort)},
+		srv:  &http.Server{Handler: HandlerPassword(wsPort, password)},
 	}
 	go s.srv.Serve(ln)
 	return s, nil

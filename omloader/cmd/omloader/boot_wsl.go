@@ -80,7 +80,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	if isVMImage(res) { // VM: QEMU/KVM, qcow2 snapshot chain (boot_wsl_vm.go)
-		return runBootWSLVM(vmBoot{res: res, imageDir: dir, image: *image, index: *index, snap: *snap, eph: *eph, dry: *dry, snapRoot: *sr}, out, errw)
+		return runBootWSLVM(vmBoot{res: res, imageDir: dir, image: *image, index: *index, snap: *snap, eph: *eph, dry: *dry, accept: *acceptDefaults || kernelArg("omloader.init") == "accept", snapRoot: *sr}, out, errw)
 	}
 	if res.Image.Snapshots.Mode != "overlayfs" {
 		return fail(fmt.Errorf("boot-wsl requires overlayfs snapshot mode (image uses %q)", res.Image.Snapshots.Mode))

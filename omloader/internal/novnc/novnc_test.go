@@ -199,3 +199,32 @@ func TestEmbeddedWebTree(t *testing.T) {
 		}
 	}
 }
+
+func TestIndexPassesPassword(t *testing.T) {
+	srv, err := ServePassword("127.0.0.1:0", 5701, `Oc</script>"i`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer srv.Close()
+	resp, err := http.Get("http://" + srv.Addr + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	body := string(b)
+	if !strings.Contains(body, "var wsPort = 5701;") || !strings.Contains(body, `&password=`) {
+		t.Fatalf("index lacks the port/password wiring:\n%s", body)
+	}
+	if strings.Contains(body, "</script>\"i") || !strings.Contains(body, `\u003c`) {
+		t.Fatalf("the password must not be able to close the script element:\n%s", body)
+	}
+	srv2, _ := Serve("127.0.0.1:0", 5702)
+	defer srv2.Close()
+	resp, _ = http.Get("http://" + srv2.Addr + "/")
+	b, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if !strings.Contains(string(b), `var password = "";`) {
+		t.Fatalf("no password: noVNC must prompt:\n%s", b)
+	}
+}

@@ -242,6 +242,11 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 // N boots as <image>-N). A literal the user typed that happens to equal the
 // sanitised image name is indistinguishable from the default and scales too;
 // anything else wins untouched.
+// ScaleInitHostname is scaleInitHostname for the other boot adapters (the WSL VM launcher's cloud-init seed).
+func ScaleInitHostname(name, image string, index int) string {
+	return scaleInitHostname(name, image, index)
+}
+
 func scaleInitHostname(name, image string, index int) string {
 	if name == "" || index <= 0 || name != config.SanitizeHostname(image) {
 		return name

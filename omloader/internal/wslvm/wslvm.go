@@ -52,6 +52,12 @@ type Config struct {
 	Binary   string // "" = qemu-system-x86_64
 	NoKVM    bool   // tests: run without KVM acceleration
 	Hostname string
+	// SeedURL (cloud-init NoCloud over HTTP, e.g. http://10.0.2.2:8140/) is handed to the guest through SMBIOS ("" = none).
+	SeedURL string
+	// VNCPasswordFile holds the VNC/SPICE password (QEMU secret object, file mode 0600); "" = no password.
+	VNCPasswordFile string
+	// VNCPassword is only shown in the banner (the secret itself is read from VNCPasswordFile).
+	VNCPassword string
 }
 
 // Defaults for unset values.
@@ -110,13 +116,21 @@ func (c Config) Args() ([]string, error) {
 		"-nodefaults", "-no-user-config",
 		"-serial", "mon:stdio",
 	}
+	if c.SeedURL != "" {
+		a = append(a, "-smbios", "type=1,serial=ds=nocloud-net;s="+strings.ReplaceAll(c.SeedURL, ",", ",,"))
+	}
+	pw := ""
+	if c.VNCPasswordFile != "" {
+		a = append(a, "-object", "secret,id=vncpw,file="+c.VNCPasswordFile)
+		pw = ",password-secret=vncpw"
+	}
 	switch c.Display {
 	case "", DisplayVNC:
 		a = append(a, "-display", "none", "-device", "VGA,vgamem_mb=32",
-			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on", p.VNC-5900))
+			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on%s", p.VNC-5900, pw))
 	case DisplaySpice:
 		a = append(a, "-display", "none", "-device", "qxl-vga,vgamem_mb=32",
-			"-spice", fmt.Sprintf("addr=127.0.0.1,port=%d,disable-ticketing=on", p.Spice),
+			"-spice", spiceArg(p.Spice, pw != ""),
 			"-chardev", "spicevmc,id=vdagent,name=vdagent",
 			"-device", "virtserialport,bus=vserial0.0,chardev=vdagent,name=com.redhat.spice.0")
 	case DisplayNone:
@@ -142,6 +156,9 @@ func (c Config) Banner() string {
 	case DisplaySpice:
 		fmt.Fprintf(&b, "  SPICE client (virt-viewer): spice://localhost:%d\n", p.Spice)
 	}
+	if c.VNCPassword != "" && c.Display != DisplayNone {
+		fmt.Fprintf(&b, "  desktop password        : %s   (the default account password; change it in the first-boot form)\n", c.VNCPassword)
+	}
 	fmt.Fprintf(&b, "  forwarded to the guest  : localhost:%d -> :22 (ssh)   localhost:%d -> :3389 (rdp, if the guest runs xrdp)\n", p.SSH, p.RDP)
 	fmt.Fprintf(&b, "  serial console          : this terminal (Ctrl-A X powers the VM off; Ctrl-A C switches to the QEMU monitor)\n")
 	return b.String()
@@ -152,4 +169,11 @@ func orInt(v, d int) int {
 		return d
 	}
 	return v
+}
+
+func spiceArg(port int, password bool) string {
+	if password {
+		return fmt.Sprintf("addr=127.0.0.1,port=%d,password-secret=vncpw", port)
+	}
+	return fmt.Sprintf("addr=127.0.0.1,port=%d,disable-ticketing=on", port)
 }

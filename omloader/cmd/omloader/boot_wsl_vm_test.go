@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"omloader/internal/boot"
 	"omloader/internal/config"
 	"omloader/internal/snapmgr"
 )
@@ -78,5 +79,30 @@ func TestVMSettingsDefaults(t *testing.T) {
 	}
 	if got := vmNote(vmInfo{Web: "http://localhost:6080/", VNC: "localhost:5900", SSH: "localhost:2222", RDP: "localhost:13389"}); !strings.Contains(got, "desktop http://localhost:6080/") || !strings.Contains(got, "ssh localhost:2222") {
 		t.Fatal(got)
+	}
+}
+
+// TestVMSeedAndPassword: the wizard values become the cloud-init seed (kept fields stay the image's own), the
+// instance's hostname scales with the index, and the desktop password is the wizard's account password.
+func TestVMSeedAndPassword(t *testing.T) {
+	res := &config.Resolved{Image: &config.Image{Name: "vm"}}
+	res.Config.GuestDefaults = config.GuestDefaults{RootPassword: "Root1", Users: []config.User{{Name: "oci", Password: "Oci123", Sudo: true}, {Name: "dev", Password: "Dev1", SSHKeys: []string{"ssh-ed25519 K"}}}}
+	ini := &boot.InitState{Timezone: "UTC", Hostname: "vm", Locale: "en_US.UTF-8", Keymap: "de", User: "me", Password: "Secret1", Keep: []string{boot.FLocale}}
+	s := vmSeed(res, ini, "vm", 2, "vm-2")
+	if s.Hostname != "vm-2" || s.Timezone != "UTC" || s.Keymap != "de" || s.Locale != "" {
+		t.Fatalf("fields (locale kept, hostname scaled per instance): %+v", s)
+	}
+	if len(s.Users) != 3 || s.Users[0].Name != "me" || s.Users[0].Password != "Secret1" || !s.Users[0].Sudo || s.Users[1].Name != "oci" || s.Users[2].SSHKeys[0] != "ssh-ed25519 K" || s.RootPassword != "Root1" {
+		t.Fatalf("accounts: %+v", s)
+	}
+	if !strings.HasPrefix(s.InstanceID, "vm-2-") {
+		t.Fatal(s.InstanceID)
+	}
+	if vmPassword(res, ini) != "Secret1" || vmPassword(res, nil) != "Oci123" {
+		t.Fatalf("desktop password: %q / %q", vmPassword(res, ini), vmPassword(res, nil))
+	}
+	res.Config.GuestDefaults = config.GuestDefaults{RootPassword: "Root1"}
+	if vmPassword(res, nil) != "Root1" {
+		t.Fatal("falls back to the root password")
 	}
 }

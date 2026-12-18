@@ -343,6 +343,9 @@ func shellVM(image string, index int, cfg, ir, sr string, out, errw io.Writer) i
 			fmt.Fprintf(out, "  SPICE client            : %s\n", v.Spice)
 		}
 		fmt.Fprintf(out, "  ssh                     : %s   rdp: %s\n", v.SSH, v.RDP)
+		if v.Pass != "" {
+			fmt.Fprintf(out, "  desktop password        : %s\n", v.Pass)
+		}
 		return 0
 	}
 	a := []string{"--image", image, "--index", fmt.Sprint(index)}

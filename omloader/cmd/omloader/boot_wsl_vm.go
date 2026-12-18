@@ -49,6 +49,7 @@ type vmInfo struct {
 	Web     string `json:"web,omitempty"`
 	VNC     string `json:"vnc,omitempty"`
 	Spice   string `json:"spice,omitempty"`
+	Pass    string `json:"password,omitempty"`
 	SSH     string `json:"ssh"`
 	RDP     string `json:"rdp"`
 	PID     int    `json:"pid"`
@@ -148,7 +149,7 @@ func copyFile(src, dst string) error {
 }
 
 // startWebUI starts the embedded noVNC page (set by boot_wsl_vm_web.go); nil = not built in.
-var startWebUI func(port, wsPort int) (io.Closer, error)
+var startWebUI func(port, wsPort int, password string) (io.Closer, error)
 
 type vmBoot struct {
 	res      *config.Resolved
@@ -157,6 +158,7 @@ type vmBoot struct {
 	index    int
 	snap     string
 	eph, dry bool
+	accept   bool // apply the first-boot defaults without asking
 	snapRoot string
 }
 
@@ -209,13 +211,29 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
+	// first-boot wizard (the same init.json the containers use) -> cloud-init seed + the desktop password
+	ini, skipInit, err := boot.ResolveInit(&b.res.Config, boot.ImageHints{Templates: b.res.Image.LXDTemplates}, b.image, b.imageDir, b.accept, b.dry)
+	if err != nil {
+		return fail(err)
+	}
+	var seed *wslvm.Seed
+	if ini != nil && !skipInit {
+		seed = vmSeed(b.res, ini, b.image, b.index, key)
+	}
+	pass := vmPassword(b.res, ini)
 	spec := b.res.Image.VM
 	display := wslvm.DisplayVNC
 	if spec != nil && spec.Display != "" {
 		display = spec.Display
 	}
 	cfg := wslvm.Config{Name: key, Index: b.index, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
-		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock")}
+		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}
+	if seed != nil {
+		cfg.SeedURL = fmt.Sprintf("http://%s:%d/", wslvm.SeedHost, wslvm.SeedPort(b.index))
+	}
+	if pass != "" && display != wslvm.DisplayNone {
+		cfg.VNCPasswordFile = filepath.Join(vmRunDir(key), "vnc.pw")
+	}
 	if b.eph || st.Tree.Nodes[id].Ephemeral {
 		cfg.Vars = filepath.Join(vmRunDir(key), "vars.fd") // a throwaway boot does not keep UEFI variables either
 	}
@@ -240,6 +258,11 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 			return fail(fmt.Errorf("UEFI variable store: %w (the QEMU firmware is missing from this distro)", err))
 		}
 	}
+	if cfg.VNCPasswordFile != "" {
+		if err := os.WriteFile(cfg.VNCPasswordFile, []byte(pass), 0o600); err != nil {
+			return fail(err)
+		}
+	}
 	// the slot lock: instanceBusy() / the TUI see this instance as running while the file is flocked
 	os.MkdirAll("/newroot", 0o755)
 	lock, err := os.OpenFile(filepath.Join("/newroot", ".#"+key+".lck"), os.O_CREATE|os.O_RDWR, 0o600)
@@ -259,13 +282,22 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}()
 
 	p := wslvm.PortsFor(b.index)
-	info := vmInfo{Key: key, Display: display, SSH: fmt.Sprintf("localhost:%d", p.SSH), RDP: fmt.Sprintf("localhost:%d", p.RDP)}
+	info := vmInfo{Key: key, Display: display, SSH: fmt.Sprintf("localhost:%d", p.SSH), RDP: fmt.Sprintf("localhost:%d", p.RDP), Pass: pass}
+	if seed != nil {
+		ss, err := wslvm.ServeSeed(fmt.Sprintf("127.0.0.1:%d", wslvm.SeedPort(b.index)), *seed)
+		if err != nil {
+			fmt.Fprintf(errw, "warning: cannot serve the first-boot data to the guest (%v): the VM boots without the wizard's account/hostname settings\n", err)
+			cfg.SeedURL = ""
+		} else {
+			defer ss.Close()
+		}
+	}
 	var web io.Closer
 	switch display {
 	case wslvm.DisplayVNC:
 		info.VNC = fmt.Sprintf("localhost:%d", p.VNC)
 		if startWebUI != nil {
-			if web, err = startWebUI(p.Web, p.WS); err != nil {
+			if web, err = startWebUI(p.Web, p.WS, pass); err != nil {
 				fmt.Fprintf(errw, "warning: the browser desktop page is unavailable (%v); use a VNC client on localhost:%d\n", err, p.VNC)
 			} else {
 				info.Web = fmt.Sprintf("http://localhost:%d/", p.Web)
@@ -303,4 +335,65 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		return fail(err)
 	}
 	return 0
+}
+
+// vmSeed turns the first-boot init (wizard values over the config defaults) into the cloud-init seed of the guest.
+func vmSeed(res *config.Resolved, ini *boot.InitState, image string, index int, key string) *wslvm.Seed {
+	keep := func(k string) bool {
+		for _, x := range ini.Keep {
+			if x == k {
+				return true
+			}
+		}
+		return false
+	}
+	s := &wslvm.Seed{InstanceID: key + "-" + ini.Hash()[:8]}
+	if !keep(boot.FHostname) {
+		s.Hostname = boot.ScaleInitHostname(ini.Hostname, image, index)
+	}
+	if !keep(boot.FTimezone) {
+		s.Timezone = ini.Timezone
+	}
+	if !keep(boot.FLocale) {
+		s.Locale = ini.Locale
+	}
+	if !keep(boot.FKeymap) {
+		s.Keymap = ini.Keymap
+	}
+	rt := config.EffectiveRuntime(res.Config.GuestDefaults, res.Image.Runtime)
+	if ini.User != "" {
+		s.Users = append(s.Users, wslvm.SeedUser{Name: ini.User, Password: ini.Password, Sudo: true})
+	}
+	for _, u := range rt.Users { // the other configured accounts; the wizard's user replaces the one with its name
+		if u.Name == ini.User || u.Name == "" {
+			continue
+		}
+		s.Users = append(s.Users, wslvm.SeedUser{Name: u.Name, Password: u.Password, Sudo: u.Sudo, Shell: u.Shell, SSHKeys: u.SSHKeys})
+	}
+	for i := range s.Users { // keys configured for the wizard's own account
+		if s.Users[i].Name == ini.User {
+			for _, u := range rt.Users {
+				if u.Name == ini.User {
+					s.Users[i].SSHKeys = u.SSHKeys
+				}
+			}
+		}
+	}
+	s.RootPassword = rt.RootPassword
+	return s
+}
+
+// vmPassword is the one password of the desktop (VNC/SPICE): the account password of the first-boot wizard,
+// else the configured default account / root password. "" = none configured (the desktop then has no password).
+func vmPassword(res *config.Resolved, ini *boot.InitState) string {
+	if ini != nil && ini.Password != "" {
+		return ini.Password
+	}
+	rt := config.EffectiveRuntime(res.Config.GuestDefaults, res.Image.Runtime)
+	for _, u := range rt.Users {
+		if u.Password != "" {
+			return u.Password
+		}
+	}
+	return rt.RootPassword
 }
