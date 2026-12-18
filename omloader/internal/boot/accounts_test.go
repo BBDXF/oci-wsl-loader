@@ -157,10 +157,13 @@ func TestAdaptUIIdempotentAndReapply(t *testing.T) {
 	if ok, err := Adapt(in); !ok || err != nil {
 		t.Fatalf("first: %v %v", ok, err)
 	}
-	for _, p := range []string{"etc/systemd/system/getty@tty1.service.d/omloader-autologin.conf", "etc/systemd/system/serial-getty@ttyS0.service.d/omloader-autologin.conf"} {
+	for _, p := range []string{"etc/systemd/system/getty@tty1.service.d/omloader-autologin.conf", "etc/systemd/system/serial-getty@ttyS0.service.d/omloader-autologin.conf", "etc/systemd/system/console-getty.service.d/omloader-autologin.conf"} {
 		if !strings.Contains(rf(r, p), "--autologin alice") {
 			t.Errorf("%s: %q", p, rf(r, p))
 		}
+	}
+	if got := rf(r, "etc/systemd/system/console-getty.service.d/omloader-autologin.conf"); !strings.Contains(got, " - $TERM") {
+		t.Errorf("console-getty drop-in must pass the console device: %q", got)
 	}
 	for _, p := range []string{".omloader/sync.sh", "usr/lib/systemd/system-shutdown/omloader-sync.sh"} {
 		if fi, err := os.Stat(filepath.Join(r, p)); err != nil || fi.Mode().Perm()&0o100 == 0 {
@@ -187,14 +190,50 @@ func TestAdaptUIIdempotentAndReapply(t *testing.T) {
 	if nl(rf(r, "etc/passwd"), "alice") != 1 || !strings.Contains(rf(r, "etc/passwd"), "carol:") {
 		t.Error("accounts after re-apply")
 	}
-	if _, err := os.Lstat(filepath.Join(r, "etc/systemd/system/getty@tty1.service.d/omloader-autologin.conf")); err == nil {
-		t.Error("autologin drop-in must be removed")
+	for _, p := range []string{"etc/systemd/system/getty@tty1.service.d/omloader-autologin.conf", "etc/systemd/system/console-getty.service.d/omloader-autologin.conf"} {
+		if _, err := os.Lstat(filepath.Join(r, p)); err == nil {
+			t.Errorf("%s must be removed", p)
+		}
 	}
 	f := false
 	in.Runtime.ShutdownSync = &f
 	Adapt(in)
 	if _, err := os.Lstat(filepath.Join(r, "etc/systemd/system/omloader-sync.service")); err == nil {
 		t.Error("shutdown_sync=false must remove the hook")
+	}
+}
+
+// An image with machine-id=uninitialized runs systemd-firstboot on the console at every boot unless its
+// service is masked. omloader must mask it once the init is settled (a stored init, or --accept-defaults
+// passing Init != nil) — not only for guest.init: skip.
+func TestAdaptMasksSystemdFirstbootWhenInitApplied(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		init *InitState
+		skip bool
+		mask bool
+	}{
+		{"init applied", &InitState{Timezone: "UTC", Hostname: "h", RTC: "utc"}, false, true},
+		{"skip init", nil, true, true},
+		{"no init, no skip (entrypoint image)", nil, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := accRoot(t)
+			systemdRoot(r)
+			in := AdaptInput{Root: r, Image: "c", Busybox: "/bin/true", Runtime: config.Runtime{Network: "none"}, Init: tc.init, SkipInit: tc.skip}
+			if _, err := Adapt(in); err != nil {
+				t.Fatal(err)
+			}
+			p := filepath.Join(r, "etc/systemd/system/systemd-firstboot.service")
+			tgt, err := os.Readlink(p)
+			if tc.mask {
+				if err != nil || tgt != "/dev/null" {
+					t.Errorf("systemd-firstboot.service should be masked to /dev/null: link=%q err=%v", tgt, err)
+				}
+			} else if err == nil {
+				t.Errorf("systemd-firstboot.service must not be masked without an init: link=%q", tgt)
+			}
+		})
 	}
 }
 
@@ -355,5 +394,29 @@ func TestSerialGettyWithoutUdev(t *testing.T) {
 	}
 	if _, err := os.Lstat(filepath.Join(r, "etc/systemd/system/multi-user.target.wants/getty.target")); err != nil {
 		t.Error("getty.target must be pulled in (empty multi-user.target.wants in minimal images)")
+	}
+}
+
+// The firstboot mask must also land on a re-application of an existing snapshot
+// (config hash changed), not only on the very first boot: Adapt skips adaptBase
+// then, so the mask cannot live there.
+func TestAdaptMasksFirstbootOnReapply(t *testing.T) {
+	r := accRoot(t)
+	systemdRoot(r)
+	in := AdaptInput{Root: r, Image: "c", Busybox: "/bin/true", Runtime: config.Runtime{Network: "none"}}
+	if _, err := Adapt(in); err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(r, "etc/systemd/system/systemd-firstboot.service")
+	if _, err := os.Lstat(p); err == nil {
+		t.Fatal("mask must not be created without an init")
+	}
+	// Now the init is confirmed -> the hash changes -> adaptUI re-runs, and the mask lands.
+	in.Init = &InitState{Timezone: "UTC", Hostname: "h", RTC: "utc"}
+	if ok, err := Adapt(in); !ok || err != nil {
+		t.Fatalf("reapply: %v %v", ok, err)
+	}
+	if tgt, err := os.Readlink(p); err != nil || tgt != "/dev/null" {
+		t.Errorf("firstboot mask missing after reapply: %q %v", tgt, err)
 	}
 }

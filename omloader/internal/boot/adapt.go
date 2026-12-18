@@ -215,10 +215,22 @@ func Adapt(in AdaptInput) (bool, error) {
 	}
 	first := !guestExists(in.Root, AdaptMarker)
 	want := uiConfigHash(in.Runtime, in.KeepHostname, in.Init)
+	sysd := isSystemd(in.Root)
+	// The systemd-firstboot mask is idempotent and cheap, and must land on an
+	// existing snapshot too (not only on the first boot): apply it before the
+	// early return so a snapshot created by an older engine loses the console
+	// prompt on its next boot without needing a config change.
+	if sysd && (in.SkipInit || in.Init != nil) {
+		// An image whose /etc/machine-id is "uninitialized" (Ubuntu cloud, Arch) runs the interactive
+		// systemd-firstboot on the console at EVERY boot, even when omloader already applied the init
+		// (the timezone/user/locale the init dialog or --accept-defaults supplied): ConditionFirstBoot=yes
+		// only looks at machine-id, not at /etc/timezone. Mask the unit once the init is settled; with
+		// guest.init: skip there is nothing to ask either.
+		guestSymlink(in.Root, "/etc/systemd/system/systemd-firstboot.service", "/dev/null")
+	}
 	if !first && markerUIHash(in.Root) == want {
 		return false, nil
 	}
-	sysd := isSystemd(in.Root)
 	var hasBB bool
 	if first {
 		var err error
@@ -252,7 +264,7 @@ func uiConfigHash(rt config.Runtime, keepHost bool, ini *InitState) string {
 		V    int
 		RT   config.Runtime
 		Init string
-	}{6, config.Runtime{Hostname: host, Autologin: rt.Autologin, AutologinUser: rt.AutologinUser, Users: rt.Users, RootPasswordHash: rt.RootPasswordHash,
+	}{7, config.Runtime{Hostname: host, Autologin: rt.Autologin, AutologinUser: rt.AutologinUser, Users: rt.Users, RootPasswordHash: rt.RootPasswordHash,
 		RootPassword: rt.RootPassword, Shell: rt.ShellMode(), ShutdownSync: rt.ShutdownSync}, ""}
 	if ini != nil {
 		v.Init = ini.Hash()
@@ -356,11 +368,6 @@ func adaptBase(in AdaptInput, warn io.Writer, sysd bool) (bool, error) {
 				}
 			}
 		}
-	}
-	if sysd && in.SkipInit {
-		// guest.init: skip: images with an uninitialised machine-id (Arch) would run the interactive systemd-firstboot on the console forever.
-		// Otherwise the init dialog (ApplyInit) leaves it nothing to ask.
-		guestSymlink(in.Root, "/etc/systemd/system/systemd-firstboot.service", "/dev/null")
 	}
 	if sysd && len(rt.Env) > 0 {
 		var kv []string

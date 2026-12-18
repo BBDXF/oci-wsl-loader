@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"omloader/internal/boot"
 	"omloader/internal/config"
 )
 
@@ -70,6 +71,7 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
 	index := fs.Int("index", 0, "instance index for parallel boots of the same image (matches boot-wsl --index)")
 	shell := fs.String("shell", "", "shell to run in the guest (default /bin/bash, falls back to /bin/sh)")
+	user := fs.String("user", "", "account to attach as (default: the guest's runtime.autologin_user, else root)")
 	pos, err := parse(fs, args)
 	if err != nil || len(pos) > 1 {
 		return 1
@@ -112,22 +114,45 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 				sh = "/bin/sh"
 			}
 		}
+		// The console autologin runs as runtime.autologin_user (default oci); the
+		// attach path is the same "enter this guest" gesture, so it must not land
+		// as a bare root shell: use `su - <user>` (a login shell: /etc/profile,
+		// HOME/SHELL/USER, cwd ~) as the same account. --user overrides; an empty
+		// result (autologin off / config missing) keeps the old root-shell attach.
+		as := *user
+		if as == "" {
+			as = attachUser(*cfg, filepath.Join(*ir, *image))
+		}
+		args := []string{"--target", pid, "--mount", "--uts", "--ipc", "--pid", "--"}
+		if as != "" && as != "root" {
+			// su - : login shell (reads /etc/profile, sets HOME/SHELL/USER/LOGNAME,
+			// cwd = home); it runs the account's shell from /etc/passwd — the same
+			// one the console autologin gets. A --shell override goes through -s.
+			suArgs := []string{"su", "-", as}
+			if *shell != "" {
+				suArgs = append(suArgs, "-s", sh)
+			}
+			args = append(args, suArgs...)
+		} else {
+			args = append(args, sh, "-l")
+		}
 		// nsenter enters the guest's namespaces: PID (so we see its processes and
 		// /proc is the guest's), mount (so / is the guest root and the shell binary
 		// resolves there), UTS (hostname) and IPC. This works for both busybox and
 		// systemd guests, unlike `machinectl shell` which needs a container D-Bus.
-		cmd := exec.Command("nsenter",
-			"--target", pid,
-			"--mount", "--uts", "--ipc", "--pid",
-			"--", sh)
+		cmd := exec.Command("nsenter", args...)
 		cmd.Stdin = os.Stdin
 		cmd.Stdout = out
 		cmd.Stderr = errw
 		if *nspawn == "echo" {
-			fmt.Fprintf(out, "nsenter --target=%s --mount --uts --ipc --pid -- %s\n", pid, sh)
+			fmt.Fprintf(out, "nsenter %s\n", strings.Join(args, " "))
 			return 0
 		}
-		fmt.Fprintf(out, "omloader: attaching shell to running instance %s (nsenter pid %s)\n", machine, pid)
+		who := "root"
+		if as != "" {
+			who = as
+		}
+		fmt.Fprintf(out, "omloader: attaching shell to running instance %s as %s (nsenter pid %s)\n", machine, who, pid)
 		if err := cmd.Run(); err != nil {
 			if ee, ok := err.(*exec.ExitError); ok {
 				return ee.ExitCode()
@@ -148,6 +173,26 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	fmt.Fprintf(out, "omloader: guest exited. Re-attach anytime with: omloader boot-wsl shell --image %s%s\n",
 		*image, map[bool]string{true: fmt.Sprintf(" --index %d", *index), false: ""}[*index > 0])
 	return 0
+}
+
+// attachUser resolves the account an attach (boot-wsl shell / TUI Enter on a
+// running instance) should use: the guest's runtime.autologin_user (default
+// oci, or the user chosen in the first-boot init dialog — the same account the
+// console getty logs in), or "" when autologin is off / config unreadable (the
+// caller then keeps the legacy root shell).
+func attachUser(cfgPath, imageDir string) string {
+	res, err := config.Load(cfgPath, filepath.Join(imageDir, "image.yaml"))
+	if err != nil || res.Image == nil {
+		return ""
+	}
+	rt := config.EffectiveRuntime(res.Config.GuestDefaults, res.Image.Runtime)
+	if ini, err := boot.LoadInit(imageDir); err == nil && ini != nil {
+		rt = ini.ApplyRuntime(rt)
+	}
+	if rt.AutologinOn() && rt.AutologinUser != "" && rt.AutologinUser != "root" {
+		return rt.AutologinUser
+	}
+	return ""
 }
 
 // shellBootArgs are the flags passed to the normal boot path when the shell

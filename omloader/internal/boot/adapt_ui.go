@@ -261,7 +261,7 @@ func adaptUI(in AdaptInput, warn io.Writer, sysd, hasBB bool) error {
 		}
 	}
 
-	// autologin (systemd guests): getty@tty1 + serial-getty@ttyS0
+	// autologin (systemd guests): getty@tty1 + serial-getty@ttyS0 + console-getty
 	user := rt.AutologinUser
 	if user == "" {
 		user = "root"
@@ -439,10 +439,15 @@ func adaptBusyboxAutologin(root string, rt config.Runtime, user string, warn io.
 	return guestWriteKeep(root, "/etc/inittab", strings.Join(out, "\n"), 0o644, -1)
 }
 
-// applySystemdAutologin installs (or removes) the getty@tty1 / serial-getty@ttyS0 autologin drop-ins of a systemd guest.
+// applySystemdAutologin installs (or removes) the console autologin drop-ins of a systemd guest:
+// getty@tty1, serial-getty@ttyS0 and console-getty. console-getty is the one a container actually uses:
+// under systemd-nspawn the guest's /dev/console is a pty, so systemd's getty generator starts
+// console-getty.service (TPath /dev/console), not getty@tty1 — without its drop-in the console shows a
+// plain login prompt on every boot.
 func applySystemdAutologin(root string, rt config.Runtime, user string, sysd bool, warn io.Writer) error {
 	W := func(rel, data string, mode os.FileMode) error { return guestWrite(root, rel, []byte(data), mode) }
 	dropins := []string{"/etc/systemd/system/getty@tty1.service.d/omloader-autologin.conf", "/etc/systemd/system/serial-getty@ttyS0.service.d/omloader-autologin.conf"}
+	const consoleDropin = "/etc/systemd/system/console-getty.service.d/omloader-autologin.conf"
 	if rt.AutologinOn() {
 		if !sysd {
 			fmt.Fprintln(warn, "warning: runtime.autologin is only implemented for systemd guests (use runtime.debug_shell for others)")
@@ -470,6 +475,11 @@ func applySystemdAutologin(root string, rt config.Runtime, user string, sysd boo
 					return err
 				}
 			}
+			// console-getty is not a template unit (%I is empty): pass the console device "-" explicitly, mirroring
+			// its stock ExecStart (agetty ... - ${TERM}); /dev/console is a pty under nspawn and may be tty1 on bare metal.
+			if err := W(consoleDropin, "[Service]\nExecStart=\nExecStart=-"+agetty+" --autologin "+user+" --noclear --noreset --keep-baud 115200,57600,38400,9600 - $TERM\n", 0o644); err != nil {
+				return err
+			}
 			// Images without udev (jrei/systemd-debian): serial-getty@ttyS0 BindsTo=dev-ttyS0.device, which never appears, so the
 			// serial console would wait 90 s and then get no login. Replace it with a unit that has no device dependency.
 			if firstExisting(root, "/lib/systemd/systemd-udevd", "/usr/lib/systemd/systemd-udevd") == "" {
@@ -495,6 +505,7 @@ func applySystemdAutologin(root string, rt config.Runtime, user string, sysd boo
 		for _, d := range dropins {
 			guestRemove(root, d)
 		}
+		guestRemove(root, consoleDropin)
 	}
 	return nil
 }
