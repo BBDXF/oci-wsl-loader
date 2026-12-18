@@ -497,6 +497,16 @@ func (m *Model) drawPull(c *Canvas) {
 		c.Put(2, y, L.NoSources, StDim)
 		y++
 	}
+	// One shared column layout for every source row (name | type | mirror | url):
+	// widths come from the widest cell over all sources, so rows with and without
+	// a mirror choice still line up.
+	nameW, typeW, mirW := 0, 0, 0
+	for _, s := range m.sources {
+		nameW, typeW = max(nameW, strWidth(s.Name)), max(typeW, strWidth(s.Type))
+		if len(s.MirrorIDs) > 1 {
+			mirW = max(mirW, strWidth("mirror: "+m.mirrorOf(s)))
+		}
+	}
 	for i, s := range m.sources {
 		if m.pullCat && i != m.ssel {
 			continue
@@ -505,10 +515,15 @@ func (m *Model) drawPull(c *Canvas) {
 		if s.Note != "" {
 			note = "  (" + s.Note + ")"
 		}
-		line := fmt.Sprintf("%-14s %-13s %s%s", s.Name, s.Type, s.URL, note)
-		if len(s.MirrorIDs) > 1 {
-			line = fmt.Sprintf("%-16s %-13s mirror: %-9s %s%s", s.Name, s.Type, m.mirrorOf(s), s.URL, note)
+		line := pad(s.Name, nameW) + "  " + pad(s.Type, typeW) + "  "
+		if mirW > 0 {
+			mir := ""
+			if len(s.MirrorIDs) > 1 {
+				mir = "mirror: " + m.mirrorOf(s)
+			}
+			line += pad(mir, mirW) + "  "
 		}
+		line += s.URL + note
 		st := StNormal
 		if i == m.ssel && !m.pullCat {
 			st = StSel
