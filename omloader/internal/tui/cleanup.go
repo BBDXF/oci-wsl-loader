@@ -127,7 +127,7 @@ func (m *Model) summarizeCleanup() []string {
 	if img.broken > 0 {
 		imgX = fmt.Sprintf("   (%d broken)", img.broken)
 	}
-	out := []string{line("images", img, imgX), line("parallel instances", inst, "")}
+	out := []string{line("images", img, imgX), line("instances", inst, "")}
 	if orph.n > 0 {
 		out = append(out, line("orphan snapshot trees", orph, "   (image already removed)"))
 	}

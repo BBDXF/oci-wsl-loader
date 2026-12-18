@@ -60,16 +60,23 @@ func (m *Model) runningOfImage(image string) []RunningInstance {
 	return running
 }
 
-// newInstance boots a fresh parallel instance of the image at the next unused
-// index (running or kept on disk). Its filesystem layer and snapshot tree are its
-// own and durable.
+// newInstance boots a new instance of the image at the lowest unused index: #0
+// while the image has never been booted, then #1, #2, ... (own filesystem layer,
+// own durable snapshot tree, hostname <image>-N).
 func (m *Model) newInstance(image string, _ []RunningInstance) {
-	next := 1 // instance 0 is the canonical one; parallel instances start at 1
+	used := map[int]bool{}
 	for _, in := range m.inst[image] {
-		next = max(next, in.Index+1)
+		used[in.Index] = in.Exists || in.Running
 	}
 	for _, x := range m.runningOfImage(image) {
-		next = max(next, x.Index+1)
+		used[x.Index] = true
+	}
+	next := 0
+	if !m.instMode(image) {
+		next = 1 // no instance rows (legacy): the image row is instance 0
+	}
+	for used[next] {
+		next++
 	}
 	m.bootNowIndex(image, next, "current", false)
 }
@@ -349,6 +356,9 @@ func (m *Model) selectLast() {
 	for i, im := range m.images {
 		if im.Name == img {
 			m.isel, m.isub = i, 0
+			if m.instMode(im.Name) {
+				m.isub = 1 // the image's first instance: Enter continues it
+			}
 			m.itop = keepVisible(m.flatIndex(), 0, m.bodyRows()-1)
 			return
 		}

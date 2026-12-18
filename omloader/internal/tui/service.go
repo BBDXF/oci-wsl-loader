@@ -158,7 +158,8 @@ type Cleaner interface {
 // InstanceRow is one parallel instance (index >= 1) of an image, shown under the
 // image on the Images list.
 type InstanceRow struct {
-	Index   int
+	Index   int  // 0 = the image's first instance (key <image>), N = <image>-N
+	Exists  bool // has a snapshot tree on disk (booted at least once)
 	Running bool
 	Size    int64 // bytes of its snapshot tree / write layers
 	Snaps   int   // snapshots in its tree

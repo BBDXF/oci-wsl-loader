@@ -139,6 +139,7 @@ func (c cleaner) list() ([]cleanEntry, error) {
 			out = append(out, cleanEntry{Kind: cleanOrphan, Name: e.Name(), Size: sz, Running: running(e.Name())})
 		case idx == 0:
 			deps[img] = append(deps[img], e.Name())
+			out = append(out, cleanEntry{Kind: cleanInstance, Name: e.Name(), Image: img, Index: 0, Size: sz, Running: running(e.Name())})
 		default:
 			deps[img] = append(deps[img], e.Name())
 			out = append(out, cleanEntry{Kind: cleanInstance, Name: e.Name(), Image: img, Index: idx, Size: sz, Running: running(e.Name())})

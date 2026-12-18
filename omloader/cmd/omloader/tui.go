@@ -941,17 +941,19 @@ func (s *realSvc) CleanupRemove(it tui.CleanItem, withData bool) error {
 
 var _ tui.Cleaner = (*realSvc)(nil)
 
-// Instances implements tui.InstanceInfoer: the parallel instances (index >= 1) of
-// an image, running or kept on disk, with their snapshot-tree size and snapshots.
+// Instances implements tui.InstanceInfoer: every instance of an image, running
+// or kept on disk, with snapshot-tree size and snapshots. Instance 0 (key = the
+// image name) is always listed, even before its first boot; N >= 1 only when it
+// exists or runs.
 func (s *realSvc) Instances(image string) []tui.InstanceRow {
-	idx := map[int]bool{}
+	idx := map[int]bool{0: true}
 	for _, n := range s.KnownInstances(image) {
 		idx[n] = true
 	}
 	live := map[int]bool{}
 	if ri, err := s.RunningInstances(); err == nil {
 		for _, x := range ri {
-			if x.Image == image && x.Index > 0 {
+			if x.Image == image {
 				idx[x.Index], live[x.Index] = true, true
 			}
 		}
@@ -959,8 +961,8 @@ func (s *realSvc) Instances(image string) []tui.InstanceRow {
 	var out []tui.InstanceRow
 	for n := range idx {
 		key := boot.SnapKey(image, n)
-		row := tui.InstanceRow{Index: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key))}
-		if st, err := snapmgr.Open(s.snapRoot, key, false); err == nil {
+		row := tui.InstanceRow{Index: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key)), Exists: fileExists(filepath.Join(s.snapRoot, key, "tree.json"))}
+		if st, err := snapmgr.Open(s.snapRoot, key, false); err == nil && row.Exists {
 			row.Snaps = len(st.Tree.Labels())
 		}
 		out = append(out, row)

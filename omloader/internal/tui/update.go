@@ -247,6 +247,10 @@ func (m *Model) imagesKey(k Key, act string) {
 		m.instanceKey(k, act)
 		return
 	}
+	if m.instMode(m.curImage()) {
+		m.imageRowKey(k, act)
+		return
+	}
 	switch {
 	case act == "select":
 		if len(m.images) > 0 {

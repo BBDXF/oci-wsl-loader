@@ -5,7 +5,7 @@ package tui
 type Strings struct {
 	Title, Tabs                                                                                                     []string
 	AppName                                                                                                         string
-	HintInstance, HintImages, HintDetail, HintPull, HintStorage, HintNet                                            string
+	HintBase, HintInstance, HintImages, HintDetail, HintPull, HintStorage, HintNet                                  string
 	HintSettings, HintOp, HintDialog, HintForm, HintHelp                                                            string
 	NoImages, NoSnaps, Loading, Refreshed, Cancelled, Running                                                       string
 	Done, Failed, Close, Yes, No, Cancel, Warning, Error, Info                                                      string
@@ -74,6 +74,7 @@ func English() Strings {
 		AppName: "OCI WSL Loader",
 		Tabs:    []string{"Images", "Pull", "Storage", "Network", "Settings"},
 
+		HintBase:     "Enter/n:new instance of this base image  Space/m:menu  r:refresh  S:shell  ?:help",
 		HintInstance: "Enter:boot/attach  o:snapshots  d:delete  n:new instance  a:shell  ?:help",
 		HintImages:   "Enter:boot  n:new  o:snapshots  Space/m:menu  S:shell  ?:help",
 		HintDetail:   "Enter:boot  Space/m:menu  s:snapshot  r:revert  d:delete  ?:help",
@@ -154,7 +155,7 @@ func English() Strings {
 				"Enter       boot the image at once (continues current, no confirmation)",
 				"o / Right   open the snapshot tree (of the selected image or instance) (Left, h, Backspace, Esc: back)",
 				"n           boot a NEW parallel instance (own filesystem, hostname <image>-N; runs beside the others)",
-				"Instances are listed under their image (#N, running/stopped, size, snapshots). On an instance row: Enter boot (stopped) or attach (running), a shell, o snapshot tree, d delete, n new, Space/m menu.",
+				"The base image row is only the template (read-only, never modified): Enter or n creates a new instance of it. Instances #0, #1, ... are listed below it (running / stopped / not started, size, snapshots); each has its own filesystem and snapshot tree. On an instance row: Enter boot (stopped) or attach (running), a shell, o snapshot tree, d delete, n new, Space/m menu.",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
 				"S shell, P power, 1-5 tabs, q / Esc quit.  The image booted last is preselected (boot.remember_last).",
 			}},

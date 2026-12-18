@@ -153,6 +153,9 @@ func (m *Model) hint() string {
 	if m.Screen == ScrImages && m.isub > 0 {
 		return L.HintInstance
 	}
+	if m.Screen == ScrImages && m.isub == 0 && m.instMode(m.curImage()) {
+		return L.HintBase
+	}
 	if m.Screen == ScrImages && len(m.images) > 0 && m.isel < len(m.images) && isKVM(m.images[m.isel]) && m.kvmSvc() != nil {
 		return L.KVM.HintImages
 	}
@@ -278,12 +281,19 @@ func (m *Model) drawImages(c *Canvas) {
 		if fr.sub > 0 {
 			in := m.inst[im.Name][fr.sub-1]
 			state, sst := "stopped", StDim
-			if in.Running {
+			switch {
+			case in.Running:
 				state, sst = "running", StOK
+			case !in.Exists:
+				state = "not started"
+			}
+			snaps := "-"
+			if in.Exists {
+				snaps = fmt.Sprint(in.Snaps)
 			}
 			m.putSegs(c, 0, y, w-1, []seg{
 				cell(trunc(m.instLabel(im.Name, in.Index, nw), nw), nw, StNormal), cell(state, 13, sst), cell(human(in.Size), 9, StFaint), cell("", 8, StNormal),
-				cell(fmt.Sprint(in.Snaps), 5, StNormal), cell("", 12, StCur), {"", StFaint},
+				cell(snaps, 5, StNormal), cell("", 12, StCur), {"", StFaint},
 			}, sel)
 			continue
 		}
@@ -301,6 +311,13 @@ func (m *Model) drawImages(c *Canvas) {
 		}
 		if im.Err != "" {
 			base = "ERROR"
+		}
+		if m.instMode(im.Name) { // base image row: the template only; its instances are the rows below
+			m.putSegs(c, 0, y, w-1, []seg{
+				cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
+				cell("", 5, StNormal), cell("", 12, StCur), {"", StFaint},
+			}, sel)
+			continue
 		}
 		m.putSegs(c, 0, y, w-1, []seg{
 			cell(trunc(im.Name, nw), nw, StBase), cell(typeLabel(im), 13, typeStyle(im)), cell(human(im.Size), 9, StFaint), cell(base, 8, bst),
@@ -912,7 +929,7 @@ func (m *Model) instLabel(image string, n, w int) string {
 		branch = "`-"
 	}
 	s := fmt.Sprintf("  %s #%d", branch, n)
-	if full := fmt.Sprintf("%s  %s-%d", s, image, n); strWidth(full) <= w {
+	if full := s+"  "+instKey(image, n); strWidth(full) <= w {
 		return full
 	}
 	return s
