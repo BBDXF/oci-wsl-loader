@@ -57,8 +57,13 @@ func (f *Fetcher) WSLSizes(ctx context.Context, ds []wsldistro.Distro) []int64 {
 
 // BlobURL downloads an archive from an absolute URL (WSL distro archives live on
 // the distributors' own hosts, not below the source base), verifying its sha256
-// against the catalog and caching it by digest like Blob. The source's rewrite
-// rules apply to the URL.
+// against the catalog and caching it by digest like Blob.
+//
+// Mirrors work by URL-prefix rewrites: the `rewrite` rules of the selected server
+// (sources.<name>.servers.<id>.rewrite) are applied to the archive URL, e.g.
+// https://releases.ubuntu.com/ -> https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/.
+// A server without a matching rule contributes nothing, the official URL is
+// always tried too (after the mirror), and the source's own rewrite rules apply last.
 func (f *Fetcher) BlobURL(ctx context.Context, url, sha string, size int64) (string, error) {
 	sha = strings.ToLower(sha)
 	if len(sha) != 64 {
@@ -70,9 +75,25 @@ func (f *Fetcher) BlobURL(ctx context.Context, url, sha string, size int64) (str
 	if f.Offline {
 		return "", fmt.Errorf("%w: %s (sha256 %s)", ErrOffline, url, sha[:12])
 	}
-	u := f.rewrite(url)
-	if err := f.download(ctx, u, sha, size); err != nil {
-		return "", err
+	var cands []string
+	seen := map[string]bool{}
+	for _, b := range f.order(ctx) {
+		if u := f.rewrite(b.Rel(url)); !seen[u] {
+			seen[u] = true
+			cands = append(cands, u)
+		}
 	}
-	return f.Cache.Blob(sha), nil
+	if u := f.rewrite(url); !seen[u] { // the official URL even when a mirror-only policy dropped it
+		if f.Cfg.MirrorPolicy.Strategy != "mirror-only" || len(cands) == 0 {
+			cands = append(cands, u)
+		}
+	}
+	var last error
+	for _, u := range cands {
+		if last = f.download(ctx, u, sha, size); last == nil {
+			return f.Cache.Blob(sha), nil
+		}
+		fmt.Fprintf(f.Warn, "warning: %v\n", last)
+	}
+	return "", last
 }

@@ -155,3 +155,45 @@ func TestUserAgentSent(t *testing.T) {
 		t.Fatal(err, ua)
 	}
 }
+
+// TestBlobURLMirrorRewrite: a wsl-distros server's rewrite rules turn the archive
+// URL into the mirror's URL (tried first); a URL no rule matches is fetched from
+// the official host, and a dead mirror falls back to the official URL. Every
+// download is sha256-checked.
+func TestBlobURLMirrorRewrite(t *testing.T) {
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/f.bin") {
+			http.ServeContent(w, r, "f.bin", time.Time{}, strings.NewReader(string(payload)))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	official := srv.URL + "/official/f.bin"
+	mk := func(to string) *Fetcher {
+		c := mkCfg(t, deadURL())
+		c.Sources["lxc-images"] = config.Source{Type: "wsl-distros", URL: deadURL(), Mirror: "m",
+			Servers: map[string]config.Mirror{"m": {URL: deadURL(), Rewrite: []config.Rewrite{{From: srv.URL + "/official/", To: to}}}}}
+		return newF(t, c, false)
+	}
+	f := mk(srv.URL + "/mirror/")
+	if _, err := f.BlobURL(context.Background(), official, sum(payload), 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0] != "/mirror/f.bin" {
+		t.Fatalf("the mirror URL must be used first: %v", hits)
+	}
+	hits = nil
+	f = mk(deadURL() + "/mirror/") // dead mirror: falls back to the official URL
+	if _, err := f.BlobURL(context.Background(), official, sum(payload), 0); err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0] != "/official/f.bin" {
+		t.Fatalf("fallback to the official URL: %v", hits)
+	}
+	if _, err := f.BlobURL(context.Background(), official, strings.Repeat("0", 64), 0); err == nil {
+		t.Fatal("a wrong sha256 must fail")
+	}
+}

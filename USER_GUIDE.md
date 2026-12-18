@@ -73,7 +73,7 @@ wsl -d oci-wsl-loader    # 登录后直达 TUI
 | `lxd-images` | LXD 官方镜像 |
 | **`wsl-distros`** | **WSL 官方发行版 rootfs**：微软 `wsl --list --online` 的同一份目录（Ubuntu 20.04–26.04、Debian、Kali、Arch、Fedora、openSUSE、SUSE、AlmaLinux、RLC+ 等），拉取后得到名为 `wsl-<名字>` 的镜像 |
 
-`wsl-distros` 的目录来自 `microsoft/WSL` 仓库的 `DistributionInfo.json`（可用 `jsdelivr` 镜像加速目录本身）；rootfs 压缩包（`.wsl`，gzip/xz tar）始终从各发行版官方地址下载并做 sha256 校验，再清洗 WSL 专有文件、打成只读 base。命令行：`omloader images list --source wsl-distros`、`omloader pull wsl-distros:ubuntu/Ubuntu-24.04/wsl`。
+`wsl-distros` 的目录来自 `microsoft/WSL` 仓库的 `DistributionInfo.json`。**加速镜像**（TUI 里按 `m` 切换，命令行 `--mirror`）：`jsdelivr`（只加速目录），以及 `tuna` / `ustc` / `nju` / `aliyun`（加速目录 + **Ubuntu、Arch、Fedora** 的 rootfs 下载，均已用整包 sha256 实测校验）。Debian、Kali、openSUSE、SUSE、AlmaLinux 等没有可靠的国内镜像，仍从官方地址下载；公共 GitHub 代理实测会返回错误内容（sha256 不符），所以没有内置，可在自己的 `sources.yaml` 里用 `rewrite` 自行添加。镜像失败或内容校验不过会自动回退官方地址。rootfs 压缩包（`.wsl`，gzip/xz tar）始终从各发行版官方地址下载并做 sha256 校验，再清洗 WSL 专有文件、打成只读 base。命令行：`omloader images list --source wsl-distros`、`omloader pull wsl-distros:ubuntu/Ubuntu-24.04/wsl`。
 
 在来源列表按 **`i`** 可导入本地 `wsl --export` 的 rootfs tar（见“导入本地 rootfs”）。
 

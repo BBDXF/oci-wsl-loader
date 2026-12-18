@@ -86,11 +86,51 @@ sources:
     type: wsl-distros
     url: https://raw.githubusercontent.com/microsoft/WSL/master/distributions
     mirror: official
+    # Mirrors here work on two levels. `url` is where the small catalog document (DistributionInfo.json) comes from (jsDelivr's
+    # GitHub CDN for all of them). `rewrite` is a list of URL-PREFIX rewrites applied to the ARCHIVE download URLs (the .wsl files live
+    # on each distributor's own host), first match wins; an archive no rule matches (Debian, Kali, ...) is downloaded from its
+    # official host. The official URL is always the fallback, and every archive is sha256-checked against the catalog.
+    # Verified 2026-12 by downloading real archives and checking their sha256: TUNA, USTC, NJU and Alibaba carry the Ubuntu, Arch and
+    # Fedora archives. No mirror exists for the rest (Debian, Kali, openSUSE, SUSE, AlmaLinux, RLC+: GitHub/GitLab/vendor hosts); the
+    # public GitHub relays tried (gh.llkk.cc, slink.ltd) returned wrong content (sha256 mismatch) and are NOT listed. Add your own
+    # server with a `rewrite: [{from: "https://github.com/", to: "https://<your-relay>/https://github.com/"}]` rule if you have one.
     servers:
       jsdelivr:
-        title: jsDelivr CDN (GitHub mirror)
+        title: jsDelivr CDN (catalog only; archives stay on their official hosts)
         url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
         region: cn
+      tuna:
+        title: Tsinghua TUNA (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.tuna.tsinghua.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.tuna.tsinghua.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.tuna.tsinghua.edu.cn/fedora/releases/"}
+      ustc:
+        title: USTC (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.ustc.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.ustc.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.ustc.edu.cn/fedora/releases/"}
+      nju:
+        title: Nanjing University (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirror.nju.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirror.nju.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.nju.edu.cn/fedora/releases/"}
+      aliyun:
+        title: Alibaba Cloud (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.aliyun.com/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.aliyun.com/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.aliyun.com/fedora/releases/"}
   # Docker Hub (EXPERIMENTAL, experimental.oci_images). omloader has no registry client: these entries feed `omloader source test`
   # and `omloader source ref IMAGE` (prints the image reference rewritten for the chosen proxy, for skopeo/crane on a host).
   # Hidden by default (enabled: false): oci-wsl-loader boots full LXD system images, not single-application Docker images; the
