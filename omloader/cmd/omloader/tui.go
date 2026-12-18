@@ -640,6 +640,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	}
 	var out []tui.CatalogItem
 	for _, i := range cat.Find(simplestreams.Query{Arch: "amd64"}) {
+		if inWSL() && i.Kind() == "vm" {
+			continue // WSL: boot-wsl is container-only (VM pull would fail: no kexec / qemu-img)
+		}
 		out = append(out, tui.CatalogItem{OS: strings.ToLower(i.OS), Release: i.Release, Variant: i.Variant, Arch: i.Arch, Kind: i.Kind(), Version: i.Version, Size: i.Root.Size})
 	}
 	return out, nil

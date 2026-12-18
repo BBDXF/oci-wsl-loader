@@ -9,6 +9,7 @@ import (
 	"net"
 	"omloader/internal/imgsearch"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -255,6 +256,14 @@ func runPull(args []string, out, errw io.Writer) int {
 	if len(pos) != 1 || *vm && *ct {
 		fmt.Fprint(errw, "usage:\n"+usageM4)
 		return 1
+	}
+	if *vm && inWSL() {
+		return fail(fmt.Errorf("VM images are not supported on WSL (boot-wsl is container/OCI only; an lxd-vm would need kexec, which WSL does not provide).\n  Pull the container entry instead (drop --vm, or pick kind=container in the TUI catalog)."))
+	}
+	if *vm {
+		if _, err := exec.LookPath("qemu-img"); err != nil {
+			return fail(fmt.Errorf("qemu-img is required to import a VM disk (the loader does not ship it).\n  Install qemu-utils (Debian/Ubuntu: apt install qemu-utils; Arch: pacman -S qemu-img) and retry."))
+		}
 	}
 	if img, ok := strings.CutPrefix(pos[0], "docker:"); ok { // experimental Docker Hub image (crane)
 		a := *arch
