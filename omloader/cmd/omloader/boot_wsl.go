@@ -25,6 +25,20 @@ import (
 	"omloader/internal/snapmgr"
 )
 
+func init() {
+	// Inside WSL every command (tui, boot-wsl, snapshot, shell) validates the
+	// snapshot "image is in use" marker against the actual runtime: a guest
+	// killed without a clean exit (terminal closed, SIGKILL) must not keep the
+	// image locked until the WSL VM restarts. On bare metal there is no
+	// /newroot/<key> instance layout and boot_id changes on every reboot, so
+	// the probe stays unset there.
+	if inWSL() {
+		snapmgr.LiveProbe = func(key string) bool {
+			return instanceBusy(filepath.Join("/newroot", key))
+		}
+	}
+}
+
 func runBootWSL(args []string, out, errw io.Writer) int {
 	fail := func(err error) int { fmt.Fprintln(errw, "error:", err); return 1 }
 	fs := flag.NewFlagSet("boot-wsl", flag.ContinueOnError)

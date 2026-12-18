@@ -476,3 +476,47 @@ func TestVerifyV2(t *testing.T) {
 		t.Fatal(j)
 	}
 }
+
+// TestStaleInUseSelfHeals verifies the WSL stale-marker path: guests killed
+// without a clean exit (closed terminal, SIGKILL) leave their in-use marker
+// behind, and because a WSL VM keeps one boot_id across guest boots it would
+// block snapshot management forever. With a LiveProbe installed, a marker that
+// probes as having no live guest is dropped instead of reporting busy.
+func TestStaleInUseSelfHeals(t *testing.T) {
+	s := newModelStore(t, ModeOverlay)
+	boot(t, s, "")
+	if err := s.MarkInUse("n1"); err != nil { // boot 1 died uncleanly
+		t.Fatal(err)
+	}
+	if err := s.MarkInUse("n1"); err != nil { // boot 2 ditto (count 2, like the field report)
+		t.Fatal(err)
+	}
+	saved := LiveProbe
+	defer func() { LiveProbe = saved }()
+	live := true
+	LiveProbe = func(key string) bool { return live && key == s.Image }
+	if busy, _ := s.InUse(); !busy {
+		t.Fatal("a marker probing as live must stay busy")
+	}
+	if _, err := os.Stat(filepath.Join(s.Dir(), "in-use.json")); err != nil {
+		t.Fatal("live marker must be kept")
+	}
+	live = false
+	if busy, _ := s.InUse(); busy {
+		t.Fatal("stale marker must self-heal when the probe finds no guest")
+	}
+	if _, err := os.Stat(filepath.Join(s.Dir(), "in-use.json")); !os.IsNotExist(err) {
+		t.Fatal("stale marker file must be removed")
+	}
+	if err := s.Create("S", "", nil); err != nil {
+		t.Fatal(err)
+	}
+	// without a probe (bare metal) the marker is trusted as before
+	if err := s.MarkInUse("n1"); err != nil {
+		t.Fatal(err)
+	}
+	LiveProbe = nil
+	if busy, _ := s.InUse(); !busy {
+		t.Fatal("without a probe the marker is trusted")
+	}
+}

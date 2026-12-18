@@ -111,11 +111,44 @@ func (s *Store) ClearInUse() error {
 	})
 }
 
+// LiveProbe, when set, reports whether a guest of the given image key
+// (SnapKey: "image" or "image-N") is actually running right now. The WSL
+// adapter installs a probe based on the instance's overlay mount / nspawn
+// lock: a whole WSL VM shares one boot_id, so a guest that died without a
+// clean exit (terminal window closed, process SIGKILLed) would otherwise keep
+// its in-use marker forever and block every snapshot operation until the WSL
+// VM restarts. Bare metal leaves it unset: there every reboot changes the
+// boot_id, which already invalidates the marker.
+var LiveProbe func(key string) bool
+
 // InUse reports whether any guest of this image is still (assumed) running.
+// With a LiveProbe installed, a marker that claims guests but probes as having
+// none is stale and removed on the spot (self-healing after an abnormal exit).
 func (s *Store) InUse() (bool, string) {
 	u, ok := readUseInfo(s.lockPath())
 	if !ok || u.BootID == "" || u.BootID != bootID() {
 		return false, ""
 	}
+	if u.Count > 0 && LiveProbe != nil && !LiveProbe(s.Image) {
+		s.healStale(u)
+		return false, ""
+	}
 	return u.Count > 0, fmt.Sprintf("booted at %s by this system (%d live guest(s))", u.Since, u.Count)
+}
+
+// healStale drops an in-use marker whose guests are all gone. The re-checks
+// under the flock keep a marker that became genuine again (a guest booted in
+// between, updating Since) from being dropped.
+func (s *Store) healStale(u useInfo) {
+	_ = s.withLock(func() error {
+		u2, ok := readUseInfo(s.lockPath())
+		if !ok || u2.BootID != bootID() || u2.Since != u.Since {
+			return nil
+		}
+		if LiveProbe != nil && LiveProbe(s.Image) {
+			return nil
+		}
+		os.Remove(s.lockPath())
+		return nil
+	})
 }
