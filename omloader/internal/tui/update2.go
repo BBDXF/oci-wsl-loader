@@ -269,6 +269,7 @@ func (m *Model) loadStore() {
 	if err != nil {
 		m.storeErr = err.Error()
 	}
+	m.cleanSum = m.summarizeCleanup()
 }
 
 func (m *Model) storageKey(k Key, act string) {

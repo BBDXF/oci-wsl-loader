@@ -590,6 +590,7 @@ func (m *Model) drawStorage(c *Canvas) {
 	c.Put(1, 1, L.StoreTitle, StBold)
 	if m.storeErr != "" {
 		c.Put(2, 3, trunc(m.storeErr, m.W-4), StErr)
+		m.drawCleanup(c, 5)
 		return
 	}
 	rows := [][2]string{{"kind", s.Kind}, {"path", s.Path}, {"host fs", s.HostFS}}
@@ -622,6 +623,7 @@ func (m *Model) drawStorage(c *Canvas) {
 		y++
 		c.Put(2, y, trunc(n, m.W-4), StDim)
 	}
+	m.drawCleanup(c, y+2)
 }
 
 func (m *Model) drawLines(c *Canvas, lines []string, top int, title string) {

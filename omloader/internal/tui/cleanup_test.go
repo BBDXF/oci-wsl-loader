@@ -29,6 +29,7 @@ func TestCleanupBrokenImageAndInstance(t *testing.T) {
 		CleanItem{Kind: "image", Name: "half", Size: 2 << 20, Problem: "no image.yaml (incomplete download?)"},
 		CleanItem{Kind: "instance", Name: "alpine-1", Image: "alpine", Size: 1 << 20},
 		CleanItem{Kind: "instance", Name: "alpine-2", Image: "alpine", Running: true})
+	mustHave(t, m, "Cleanup", "images", "(1 broken)", "parallel instances", "download cache", "Press x")
 	m.Update(R('x'))
 	mustHave(t, m, "Cleanup", "half", "BROKEN", "alpine-1", "[running]")
 	m.Update(N("enter")) // half

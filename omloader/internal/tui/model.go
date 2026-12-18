@@ -106,6 +106,7 @@ type Model struct {
 
 	store    StoreStatus
 	storeErr string
+	cleanSum []string // Storage page: usage summary lines of the cleanup candidates
 
 	netLines, settings []string
 	nsc, ssc           int
