@@ -169,7 +169,7 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 		args = append(args, "--shell", req.Shell)
 	}
 	if req.Index > 0 {
-		args = append(args, "--index", fmt.Sprint(req.Index), "--ephemeral")
+		args = append(args, "--index", fmt.Sprint(req.Index)) // durable: the instance keeps its own snapshot tree <image>-N
 	}
 	var rc int
 	if inWSL() {
@@ -885,6 +885,29 @@ func (s *realSvc) RunningInstances() ([]tui.RunningInstance, error) {
 	return out, nil
 }
 
+// KnownInstances implements tui.InstanceStore: parallel instances (index >= 1)
+// of image that have a snapshot tree on disk (<snapRoot>/<image>-N/tree.json).
+func (s *realSvc) KnownInstances(image string) []int {
+	ents, err := os.ReadDir(s.snapRoot)
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, e := range ents {
+		n, ok := strings.CutPrefix(e.Name(), image+"-")
+		if !ok || !e.IsDir() || !fileExists(filepath.Join(s.snapRoot, e.Name(), "tree.json")) {
+			continue
+		}
+		var idx int
+		if _, err := fmt.Sscanf(n, "%d", &idx); err != nil || idx < 1 || fmt.Sprint(idx) != n {
+			continue
+		}
+		out = append(out, idx)
+	}
+	return out
+}
+
+var _ tui.InstanceStore = (*realSvc)(nil)
 var _ tui.Service = (*realSvc)(nil)
 var _ tui.LocalImporter = (*realSvc)(nil)
 var _ tui.InstanceLister = (*realSvc)(nil)

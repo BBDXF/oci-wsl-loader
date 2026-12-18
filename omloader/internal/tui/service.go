@@ -137,6 +137,13 @@ type RunningInstance struct {
 	LeaderPID string
 }
 
+// InstanceStore is the optional capability to list the parallel instances an
+// image already has on disk (each with its own durable snapshot tree), whether
+// or not they are running right now.
+type InstanceStore interface {
+	KnownInstances(image string) []int
+}
+
 // InstanceLister is the optional capability to list currently-running guests.
 type InstanceLister interface {
 	RunningInstances() ([]RunningInstance, error)
