@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -605,6 +606,11 @@ func (s *realSvc) Sources() ([]tui.SourceInfo, error) {
 		}
 		out = append(out, si)
 	}
+	// Image catalogs (lxc-images, ubuntu-releases, ...) first; the experimental
+	// Docker Hub registry (oci-registry) goes last. Stable: names stay sorted.
+	sort.SliceStable(out, func(i, j int) bool {
+		return out[i].Type != "oci-registry" && out[j].Type == "oci-registry"
+	})
 	return out, nil
 }
 
