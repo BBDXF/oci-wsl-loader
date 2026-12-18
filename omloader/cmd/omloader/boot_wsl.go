@@ -325,6 +325,12 @@ func launchNspawn(out, errw io.Writer, nspawnBin string, bootFlag, asRoot bool, 
 	// controller probe still runs in this parent process, which is why the distro
 	// also needs a clean /proc/1/cgroup (WSL: [wsl2] isolateDistroCgroup=false).
 	args = append(args, "--register=no", "--keep-unit")
+	// Newer nspawn warns that its default socket-family allowlist will shrink;
+	// "~" (deny nothing) keeps today's unrestricted behaviour and silences it.
+	// Older nspawn lacks the option, so only pass it when supported.
+	if nspawnHasOption(nspawnBin, "--restrict-address-families") {
+		args = append(args, "--restrict-address-families=~")
+	}
 	if bootFlag {
 		args = append(args, "--boot")
 	}
@@ -413,4 +419,10 @@ func inWSL() bool {
 		}
 	}
 	return false
+}
+
+// nspawnHasOption reports whether `nspawn --help` lists the option.
+func nspawnHasOption(bin, opt string) bool {
+	b, err := exec.Command(bin, "--help").CombinedOutput()
+	return err == nil && strings.Contains(string(b), opt)
 }

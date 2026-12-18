@@ -136,7 +136,8 @@ if [ -n "$NSPAWN" ]; then
     if [ -n "${LIB_SEEN[$canon]:-}" ]; then return 0; fi
     LIB_SEEN[$canon]=1
     install -Dm755 "$lib" "$STAGE/${lib#/}"
-    for dep in $(ldd "$lib" 2>/dev/null | grep -oE '^/[^ ]+' | grep -v vdso); do
+    # ldd lines look like "<tab>libz.so.1 => /usr/lib/libz.so.1 (0x...)": take the resolved path
+    for dep in $(ldd "$lib" 2>/dev/null | awk '$2=="=>" && $3 ~ /^\// {print $3}'); do
       bundle_dep "$dep"
     done
   }
@@ -146,7 +147,14 @@ if [ -n "$NSPAWN" ]; then
     p="$(ldconfig -p | awk -v n="$soname" '$1==n && !f {print $NF; f=1}')"
     if [ -n "$p" ]; then bundle_dep "$p"; else echo "  WARN: $soname not in ldconfig cache"; fi
   done
-  echo "bundled: nspawn dlopen closure (libmount/libblkid/libsystemd/libgcc_s + deps)"
+  # libcrypto: nspawn dlopen's OpenSSL (libcrypto.so.4, else .3) for image
+  # verification; without it every start prints "Neither libcrypto.so.4 nor
+  # libcrypto.so.3 could be loaded". Optional: carry whichever the host has.
+  for soname in libcrypto.so.4 libcrypto.so.3; do
+    p="$(ldconfig -p | awk -v n="$soname" '$1==n && !f {print $NF; f=1}')"
+    [ -n "$p" ] && bundle_dep "$p"
+  done
+  echo "bundled: nspawn dlopen closure (libmount/libblkid/libsystemd/libgcc_s/libcrypto + deps)"
 
   # util-linux unshare (the busybox unshare applet lacks --cgroup/--map-auto-root;
   # the WSL adapter's network/mount helpers and ops use the real one). install
