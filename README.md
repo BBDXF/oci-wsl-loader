@@ -85,3 +85,5 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 ## License
 
 GPL-3.0（引擎继承自 [oci-metal-loader](https://github.com/BBDXF/oci-metal-loader)）。
+
+- **cloud-images source**: official cloud qcow2 images (Ubuntu, Debian, Fedora, Arch, AlmaLinux, Rocky, CentOS Stream, Alpine, FreeBSD) listed from the distributors' own catalogs and imported as VMs, with verified CN mirrors (see USER_GUIDE).

@@ -18,25 +18,30 @@ sources:
     mirror: official
     mirrors: []            # extra plain URLs, tried after the official server (legacy; prefer `servers`)
     servers:
-      tuna:
-        title: Tsinghua TUNA
-        url: https://mirrors.tuna.tsinghua.edu.cn/lxc-images
-        region: cn
-        # TUNA/NJU keep the simplestreams metadata in meta/simplestreams/v1/ (streams/v1 is a redirect on TUNA, a 404 on NJU);
-        # the image files are under images/..., exactly as in the catalog.
-        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
-      nju:
-        title: Nanjing University
-        url: https://mirror.nju.edu.cn/lxc-images
-        region: cn
-        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
-      cernet:
-        title: CERNET unified entry (redirects to the nearest university mirror that has lxc-images; BFSU is an alias of TUNA)
-        url: https://mirrors.cernet.edu.cn/lxc-images
-        region: cn
-        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
-      # USTC (mirrors.ustc.edu.cn) has NO lxc-images repository (404): deliberately not listed.
+      ca:
+        title: Canada (ca.images.linuxcontainers.org)
+        url: https://ca.images.linuxcontainers.org
+      za:
+        title: South Africa (za.images.linuxcontainers.org)
+        url: https://za.images.linuxcontainers.org
+      # The two official regional image servers, verified 2026-12: index.json byte-identical to the official one (313 products),
+      # images.json 1,281,562 B, and the alpine:3.22:amd64:default rootfs.squashfs (3,506,176 B) downloaded in full with the
+      # official catalog's sha256. Both serve streams/v1/ directly (no rewrite needed).
+      # Rejected 2026-12:
+      #  - tuna, nju, cernet (redirects to nju), bfsu, iscas: simplestreams metadata ZERO-FILLED — the index/catalog under
+      #    streams/v1/ or meta/simplestreams/v1/ come back with the right content-length but every byte is NUL (survives
+      #    cache-busting, Range, HTTP/1.1 and wget), so nothing parses; the tuna/nju image trees are stale too (the current
+      #    alpine build 404s). These were the old built-in tuna/nju/cernet entries, removed as broken now. (iscas carries
+      #    current image files but the same zeroed metadata.)
+      #  - tencent (mirrors.cloud.tencent.com/lxc-images): streams/v1 200 but a frozen 2019-09…2020-03 snapshot (362 products,
+      #    zero path overlap with the official catalog; newest alpine = edge/20200312, which the official server 404s).
+      #  - ustc, hit, hust, netease, pku, sjtug, sjtu, sustech, volces, huaweicloud (both domains), zju, xtom, rackspace, aliyun,
+      #    bytedance: 404 or HTML soft-404. mirrors.cqu.edu.cn: connection refused. server1.bg and the fra1/sgp1/blr1/syd1/sfo3
+      #    .letsbuildthe.cloud servers: NXDOMAIN (decommissioned — discuss.linuxcontainers.org/t/image-server-infrastructure/16647).
   # Canonical's own LXD image server (ubuntu, debian, ... same layout as linuxcontainers.org)
+  # No public mirror found (2026-12): server1.bg + the fra1/sgp1/blr1/syd1/sfo3 letsbuildthe.cloud servers are NXDOMAIN; aliyun,
+  # bfsu, bytedance, cernet, hit, hust, iscas, netease, nju, pku, rackspace, sjtug, sjtu, sustech, tencent, tuna, ustc, xjtu, xtom,
+  # zju answer 404 and huaweicloud (both domains)/volces an HTML soft-404 for streams/v1/index.json and meta/simplestreams/v1/index.json.
   lxd-images:
     title: Canonical LXD image server (images.lxd.canonical.com)
     type: simplestreams
@@ -54,7 +59,22 @@ sources:
         title: Nanjing University
         url: https://mirror.nju.edu.cn/ubuntu-cloud-images/releases
         region: cn
-      # TUNA, USTC, BFSU, CERNET mirror /ubuntu-cloud-images/ but carry no releases/streams/ index (404): not listed here.
+      sjtu:
+        title: SJTU (SJTUG cloud-images S3; mirrors.cernet.edu.cn and mirrors.sjtug.sjtu.edu.cn are aliases of the same backend)
+        url: https://mirror.sjtu.edu.cn/ubuntu-cloud-images/releases
+        region: cn
+      iscas:
+        title: ISCAS (Chinese Academy of Sciences)
+        url: https://mirror.iscas.ac.cn/ubuntu-cloud-images/releases
+        region: cn
+      # Verified 2026-12 (index 30,760 B + images.json 19,021,013 B + the release-20261213 24.04 amd64 squashfs 265,326,592 B
+      # downloaded in full, sha256 equal to the official catalog's): nju, sjtu, iscas. nju and iscas serve their own rsync copies;
+      # sjtu, sjtug and cernet all redirect to the same signed s3.jcloud.sjtu.edu.cn URL, so only one entry is listed. (The first
+      # iscas file download was corrupted mid-transfer — right length, wrong sha256; the retry passed. mirror.sjtu.edu.cn's
+      # signed-URL redirect answers HEAD with 403, so `source test` reports sjtu FAIL even though GET — images list, pull — works.)
+      # Rejected 2026-12: zju — its 19 MB images.json never came down intact (three attempts over ~18 min: two 180 s timeouts,
+      # then 900 s + a retry; best 6.1 MB of 19,021,013 B, ~6 KB/s); tuna, ustc, bfsu, huaweicloud (both domains), tencent,
+      # netease, volces, rackspace and xtom carry no releases/ tree at all (404).
   ubuntu-daily:
     title: Ubuntu cloud images - daily (cloud-images.ubuntu.com)
     type: simplestreams
@@ -73,10 +93,25 @@ sources:
         title: Nanjing University
         url: https://mirror.nju.edu.cn/ubuntu-cloud-images/daily
         region: cn
-      cernet:
-        title: CERNET unified entry (redirects to the nearest university mirror)
-        url: https://mirrors.cernet.edu.cn/ubuntu-cloud-images/daily
+      bfsu:
+        title: Beijing Foreign Studies University (BFSU)
+        url: https://mirrors.bfsu.edu.cn/ubuntu-cloud-images/daily
         region: cn
+      huaweicloud:
+        title: Huawei Cloud (repo.huaweicloud.com is an alias of the same backend)
+        url: https://mirrors.huaweicloud.com/ubuntu-cloud-images/daily
+        region: cn
+      iscas:
+        title: ISCAS (Chinese Academy of Sciences)
+        url: https://mirror.iscas.ac.cn/ubuntu-cloud-images/daily
+        region: cn
+      # Verified 2026-12: tuna, ustc, nju (the existing entries) index+catalog re-parsed clean; bfsu, huaweicloud, iscas
+      # additionally had the noble 20261215 amd64 squashfs (265,338,880 B) downloaded in full with the official catalog's
+      # sha256 (index 20,258 B, images.json 923,967 B). huaweicloud: mirrors.huaweicloud.com and repo.huaweicloud.com are one
+      # backend (same ETag/Last-Modified, identical bytes), so only one entry is listed.
+      # Removed: cernet — its daily/ tree redirects to ftp.sjtu.edu.cn, which carries no daily/ (stable 404).
+      # Rejected: zju — the daily images.json came corrupt twice (truncated at 817,870 B; bad JSON at char 389,135) and clean
+      # on the third try, but the noble squashfs download stopped at 6,078,168 B of 265,338,880 B (HTTP 200, ~10 KB/s).
   # Official WSL distribution rootfs archives (Ubuntu, Debian, Kali, Arch, Fedora, openSUSE, AlmaLinux, ...): Microsoft's catalog
   # microsoft/WSL distributions/DistributionInfo.json (the list behind `wsl --list --online`). Each entry is a ".wsl" rootfs tar
   # (gzip/xz) with its sha256, hosted by the distributor; pulling one imports it as a read-only base image named wsl-<name>.
@@ -90,10 +125,16 @@ sources:
     # GitHub CDN for all of them). `rewrite` is a list of URL-PREFIX rewrites applied to the ARCHIVE download URLs (the .wsl files live
     # on each distributor's own host), first match wins; an archive no rule matches (Debian, Kali, ...) is downloaded from its
     # official host. The official URL is always the fallback, and every archive is sha256-checked against the catalog.
-    # Verified 2026-12 by downloading real archives and checking their sha256: TUNA, USTC, NJU and Alibaba carry the Ubuntu, Arch and
-    # Fedora archives. No mirror exists for the rest (Debian, Kali, openSUSE, SUSE, AlmaLinux, RLC+: GitHub/GitLab/vendor hosts); the
-    # public GitHub relays tried (gh.llkk.cc, slink.ltd) returned wrong content (sha256 mismatch) and are NOT listed. Add your own
-    # server with a `rewrite: [{from: "https://github.com/", to: "https://<your-relay>/https://github.com/"}]` rule if you have one.
+    # Verified 2026-12 by downloading the real archives and comparing their sha256 with the catalog's (ubuntu 24.04.5
+    # 388,975,696 B; arch 2026.12.01.184269 118,589,312 B; fedora 45 170,807,901 B): TUNA, USTC, NJU, Alibaba, BFSU, CERNET, HIT,
+    # Huawei Cloud, HUST, ISCAS, Rackspace, SUSTech, XJTU and xTom carry all three families (Ubuntu, Arch, Fedora); Netease, PKU,
+    # SJTU and SJTUG carry Ubuntu+Arch, Tencent Arch+Fedora, Volces Ubuntu only — the families a server lacks fall back to the
+    # official hosts per archive. ZJU answers 200 on the same trees but its transfers crawl (~5-10 KB/s: all three WSL
+    # archives stopped at 1-6% of their size with sha256 mismatches after ~25 min; the same host also fails the releases/
+    # and daily/ trees — see those sections), so it is not listed. No mirror exists for the rest (Debian, Kali,
+    # openSUSE, SUSE, AlmaLinux, RLC+: GitHub/GitLab/vendor hosts); the public GitHub relays tried (gh.llkk.cc, slink.ltd)
+    # returned wrong content (sha256 mismatch) and are NOT listed. Add your own server with a
+    # `rewrite: [{from: "https://github.com/", to: "https://<your-relay>/https://github.com/"}]` rule if you have one.
     servers:
       jsdelivr:
         title: jsDelivr CDN (catalog only; archives stay on their official hosts)
@@ -131,6 +172,303 @@ sources:
           - {from: "https://releases.ubuntu.com/", to: "https://mirrors.aliyun.com/ubuntu-releases/"}
           - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.aliyun.com/archlinux/wsl/"}
           - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.aliyun.com/fedora/releases/"}
+      # 2026-12 additions — every family named in a title was verified by downloading the real archive (see the Verified note above).
+      bfsu:
+        title: BFSU (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.bfsu.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.bfsu.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.bfsu.edu.cn/fedora/releases/"}
+      cernet:
+        title: CERNET unified entry, per-path redirects to SJTU (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.cernet.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.cernet.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.cernet.edu.cn/fedora/releases/"}
+      hit:
+        title: Harbin Institute of Technology (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.hit.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.hit.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.hit.edu.cn/fedora/releases/"}
+      huaweicloud:
+        title: Huawei Cloud, repo.huaweicloud.com is an alias of the same backend (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.huaweicloud.com/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.huaweicloud.com/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.huaweicloud.com/fedora/releases/"}
+      hust:
+        title: HUST (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.hust.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.hust.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.hust.edu.cn/fedora/releases/"}
+      iscas:
+        title: ISCAS (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirror.iscas.ac.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirror.iscas.ac.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.iscas.ac.cn/fedora/releases/"}
+      rackspace:
+        title: Rackspace (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirror.rackspace.com/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirror.rackspace.com/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirror.rackspace.com/fedora/releases/"}
+      sustech:
+        title: SUSTech (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.sustech.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.sustech.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.sustech.edu.cn/fedora/releases/"}
+      xjtu:
+        title: XJTU (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.xjtu.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.xjtu.edu.cn/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.xjtu.edu.cn/fedora/releases/"}
+      xtom:
+        title: xTom (Ubuntu/Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.xtom.com/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.xtom.com/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.xtom.com/fedora/releases/"}
+      # Partial mirrors: only the families below are rewritten; the rest fall back to the official hosts per archive.
+      netease:
+        title: Netease (Ubuntu/Arch archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.163.com/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.163.com/archlinux/wsl/"}
+      pku:
+        title: Peking University (Ubuntu/Arch archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.pku.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.pku.edu.cn/archlinux/wsl/"}
+      sjtu:
+        title: SJTU (Ubuntu/Arch archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirror.sjtu.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirror.sjtu.edu.cn/archlinux/wsl/"}
+      sjtug:
+        title: SJTUG (Ubuntu/Arch archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.sjtug.sjtu.edu.cn/ubuntu-releases/"}
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.sjtug.sjtu.edu.cn/archlinux/wsl/"}
+      tencent:
+        title: Tencent Cloud (Arch/Fedora archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://fastly.mirror.pkgbuild.com/wsl/", to: "https://mirrors.cloud.tencent.com/archlinux/wsl/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.cloud.tencent.com/fedora/releases/"}
+      volces:
+        title: Volces — ByteDance (Ubuntu archives)
+        url: https://cdn.jsdelivr.net/gh/microsoft/WSL@master/distributions
+        region: cn
+        rewrite:
+          - {from: "https://releases.ubuntu.com/", to: "https://mirrors.volces.com/ubuntu-releases/"}
+  # The distributors' own cloud VM images (qcow2): Ubuntu, Debian, Fedora, Arch, AlmaLinux, Rocky, CentOS Stream, Alpine,
+  # FreeBSD, discovered at runtime from their catalog/checksum documents (simplestreams, releases.json, CHECKSUM, SHA512SUMS,
+  # directory indexes) — see omloader/internal/cloudimg. The catalog documents and the image files always live on the
+  # distributor's own host; mirrors work exactly like wsl-distros: `rewrite` is a list of URL-PREFIX rules applied to the
+  # ABSOLUTE image/CHECKSUM URLs the resolvers emit (first match wins; an image no rule matches comes from its official
+  # host). Several rules per server, one per distro prefix a mirror carries. Every image is checksum-verified against the
+  # official catalog regardless of where it was downloaded.
+  # Verified 2026-12, two ways: the server's document answered 200 with the expected content (CHECKSUM/SHA512SUMS/SHA256
+  # sidecar byte-identical to the official doc, or a directory listing carrying the image file) AND the real image was
+  # downloaded in full and matched the official catalog's checksum. Smallest image per distro was used: Alpine 3.22.8
+  # 183,238,656 B (sha512), Arch cloudimg 569,732,096 B, Debian 12 genericcloud 348,520,960 B (sha512), Fedora 43 Cloud
+  # 583,335,936 B, Ubuntu 24.04 607,870,464 B, Rocky 10 568,000,512 B, AlmaLinux 10.3 520,749,056 B, FreeBSD 14.5
+  # 626,280,052 B. Rejected with notes:
+  #   CentOS Stream — only ISCAS mirrors it (centos-cloud/centos/<rel>/x86_64/images/, CHECKSUM 200, valid BSD format)
+  #   but it lags ~2 months behind (9: 1,276,641,280 B sha 6178901e… vs official 1,275,723,776 B fd6b277f…; 10-stream
+  #   1,045,299,200 B a88076a3… vs 85f792e7…): a lagging image fails the catalog checksum, so there is no rule and CentOS
+  #   always comes from cloud.centos.org. Tencent's centos-cloud/ is a 2021 fossil (6/7/8/8-stream only, TIME=2021-02-26).
+  #   Debian — the cloud tree is <root>/debian-cdimage/cloud/ (NJU's rsync module; the same tree also answers at
+  #   cdimage.debian.org/images/cloud/). NJU/CERNET/SJTU SHA512SUMS are byte-identical and the full image verified; USTC
+  #   and Volces carry an out-of-sync snapshot (same 40 files, different hashes — the image fails the catalog sha512 and
+  #   falls back to the official host) and are NOT listed; TUNA/BFSU declined the request (tuna/issues#1686, closed
+  #   2024-04: too many releases to mirror), the rest 404.
+  #   Rocky — Huawei Cloud keeps it under rockylinux/ (not rocky/); its 8/9/10 CHECKSUMs are byte-identical. Netease
+  #   answers Rocky 9/10 but not 8 (404) and is not listed for Rocky (arch tree only).
+  #   FreeBSD — CHECKSUM.SHA256 is byte-identical on aliyun/cernet/huaweicloud/netease/rackspace/ustc/volces too, but
+  #   only tencent and nju passed the full-image check.
+  #   Ubuntu — only nju/sjtu/iscas mirror ubuntu-cloud-images/ (the SJTUG S3 backend; mirrors.cernet.edu.cn and
+  #   mirrors.sjtug.sjtu.edu.cn alias the same bucket; the 19,021,013 B streams doc is byte-identical on all three).
+  #   Volces — answers a JS challenge on the Arch/Rocky CHECKSUM trees (102,476 B JS page) but its Alpine tree works.
+  cloud-images:
+    title: Official cloud images (qcow2 VMs)
+    type: cloud-images
+    url: https://cloud-images.ubuntu.com
+    mirror: official
+    servers:
+      tuna:
+        title: Tsinghua TUNA (Alpine/Arch/Fedora)
+        url: https://mirrors.tuna.tsinghua.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.tuna.tsinghua.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.tuna.tsinghua.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.tuna.tsinghua.edu.cn/fedora/releases/"}
+      ustc:
+        title: USTC (Alpine/Arch/Fedora/Rocky)
+        url: https://mirrors.ustc.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.ustc.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.ustc.edu.cn/archlinux/images/latest/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.ustc.edu.cn/fedora/releases/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.ustc.edu.cn/rocky/"}
+      nju:
+        title: Nanjing University (Alpine/Arch/Debian/AlmaLinux/FreeBSD/Rocky/Ubuntu)
+        url: https://mirror.nju.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.nju.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.nju.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirror.nju.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirror.nju.edu.cn/almalinux/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://mirror.nju.edu.cn/freebsd/releases/VM-IMAGES/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirror.nju.edu.cn/rocky/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.nju.edu.cn/ubuntu-cloud-images/"}
+      aliyun:
+        title: Alibaba Cloud (Alpine/Arch/AlmaLinux/Fedora)
+        url: https://mirrors.aliyun.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.aliyun.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.aliyun.com/archlinux/images/latest/"}
+          - {from: "https://repo.almalinux.org/almalinux/", to: "https://mirrors.aliyun.com/almalinux/"}
+          - {from: "https://download.fedoraproject.org/pub/fedora/linux/releases/", to: "https://mirrors.aliyun.com/fedora/releases/"}
+      # Partial mirrors: only the distros below are rewritten; the rest fall back to the official hosts per URL.
+      bfsu:
+        title: BFSU (Alpine/Arch)
+        url: https://mirrors.bfsu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.bfsu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.bfsu.edu.cn/archlinux/images/latest/"}
+      cernet:
+        title: CERNET unified entry (Alpine/Arch/Debian/Rocky)
+        url: https://mirrors.cernet.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.cernet.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.cernet.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirrors.cernet.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.cernet.edu.cn/rocky/"}
+      hit:
+        title: Harbin Institute of Technology (Alpine/Arch)
+        url: https://mirrors.hit.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.hit.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.hit.edu.cn/archlinux/images/latest/"}
+      huaweicloud:
+        title: Huawei Cloud, repo.huaweicloud.com is an alias of the same backend (Alpine/Arch/Rocky)
+        url: https://mirrors.huaweicloud.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.huaweicloud.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.huaweicloud.com/archlinux/images/latest/"}
+          - {from: "https://dl.rockylinux.org/pub/rocky/", to: "https://mirrors.huaweicloud.com/rockylinux/"}
+      hust:
+        title: HUST (Alpine/Arch)
+        url: https://mirrors.hust.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.hust.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.hust.edu.cn/archlinux/images/latest/"}
+      iscas:
+        title: ISCAS (Arch/Ubuntu)
+        url: https://mirror.iscas.ac.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.iscas.ac.cn/archlinux/images/latest/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.iscas.ac.cn/ubuntu-cloud-images/"}
+      netease:
+        title: Netease (Arch)
+        url: https://mirrors.163.com
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.163.com/archlinux/images/latest/"}
+      pku:
+        title: Peking University (Arch)
+        url: https://mirrors.pku.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.pku.edu.cn/archlinux/images/latest/"}
+      rackspace:
+        title: Rackspace (Arch)
+        url: https://mirror.rackspace.com
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.rackspace.com/archlinux/images/latest/"}
+      sjtu:
+        title: SJTU (Alpine/Arch/Debian/Ubuntu)
+        url: https://mirror.sjtu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirror.sjtu.edu.cn/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirror.sjtu.edu.cn/archlinux/images/latest/"}
+          - {from: "https://cloud.debian.org/images/cloud/", to: "https://mirror.sjtu.edu.cn/debian-cdimage/cloud/"}
+          - {from: "https://cloud-images.ubuntu.com/", to: "https://mirror.sjtu.edu.cn/ubuntu-cloud-images/"}
+      sustech:
+        title: SUSTech (Arch)
+        url: https://mirrors.sustech.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.sustech.edu.cn/archlinux/images/latest/"}
+      tencent:
+        title: Tencent Cloud (Alpine/Arch/FreeBSD)
+        url: https://mirrors.cloud.tencent.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.cloud.tencent.com/alpine/"}
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.cloud.tencent.com/archlinux/images/latest/"}
+          - {from: "https://download.freebsd.org/releases/VM-IMAGES/", to: "https://mirrors.cloud.tencent.com/freebsd/releases/VM-IMAGES/"}
+      volces:
+        title: Volces — ByteDance (Alpine)
+        url: https://mirrors.volces.com
+        region: cn
+        rewrite:
+          - {from: "https://dl-cdn.alpinelinux.org/alpine/", to: "https://mirrors.volces.com/alpine/"}
+      xjtu:
+        title: XJTU (Arch)
+        url: https://mirrors.xjtu.edu.cn
+        region: cn
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.xjtu.edu.cn/archlinux/images/latest/"}
+      xtom:
+        title: xTom (Arch)
+        url: https://mirrors.xtom.com
+        rewrite:
+          - {from: "https://geo.mirror.pkgbuild.com/images/latest/", to: "https://mirrors.xtom.com/archlinux/images/latest/"}
   # Docker Hub (EXPERIMENTAL, experimental.oci_images). omloader has no registry client: these entries feed `omloader source test`
   # and `omloader source ref IMAGE` (prints the image reference rewritten for the chosen proxy, for skopeo/crane on a host).
   # Hidden by default (enabled: false): oci-wsl-loader boots full LXD system images, not single-application Docker images; the

@@ -108,7 +108,7 @@ func sha256File(p string) (string, error) {
 
 // Import converts the image to <out>/<name>/{base.squashfs,image.yaml}.
 func Import(o Options) (string, error) {
-	if o.Kind != "lxd" && o.Kind != "lxd-vm" && o.Kind != KindKVMVM && o.Kind != "wsl" && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
+	if o.Kind != "lxd" && o.Kind != "lxd-vm" && o.Kind != KindKVMVM && o.Kind != "wsl" && o.Kind != "vm-disk" && !o.ExperimentalOCI && !config.EnvOCI() && (o.OCIDisabled || config.EnvOCIOff()) {
 		return "", fmt.Errorf("%s", config.OCIDisabledMsg)
 	}
 	if !nameRe.MatchString(o.Name) {
@@ -147,6 +147,8 @@ func Import(o Options) (string, error) {
 		yml, err = importLXD(o, sq)
 	case "wsl":
 		yml, err = importWSL(o, sq)
+	case "vm-disk": // a bare VM disk image (a distributor's cloud image): becomes the qcow2 base
+		yml, err = importDiskQcow2(o, tmp)
 	case "lxd-vm":
 		if len(extra) > 0 {
 			return "", fmt.Errorf("data volumes are only supported for containers")

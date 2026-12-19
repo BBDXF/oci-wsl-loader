@@ -179,6 +179,10 @@ func runImages(args []string, out, errw io.Writer) int {
 		if err = listWSL(c, f, name, query, *arch, out); err == nil {
 			return 0
 		}
+	} else if err == nil && isCloudSource(c, name) {
+		if err = listCloud(c, f, name, query, out, errw); err == nil {
+			return 0
+		}
 	} else if err == nil {
 		var cat *simplestreams.Catalog
 		ctx, cancel := ctxTimeout()
@@ -334,6 +338,9 @@ func runPullCore(args []string, out, errw io.Writer) int {
 			return fail(fmt.Errorf("WSL distro sources have no VM images"))
 		}
 		return runPullWSL(c, wslPull{src: src, mirror: *mirn, release: rel, arch: *arch, name: *name, root: *dst, tmp: *tmp, offline: *off, force: *force}, out, errw)
+	}
+	if isCloudSource(c, src) {
+		return runPullCloud(c, cloudPull{src: src, mirror: *mirn, distro: osn, release: rel, arch: *arch, name: *name, root: *dst, tmp: *tmp, offline: *off, force: *force}, out, errw)
 	}
 	f, err := newMirrorFetcher(c, src, *mirn, *off, errw)
 	if err != nil {

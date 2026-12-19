@@ -176,7 +176,7 @@ func (r *Resolved) Validate() ErrorList {
 				add("sources."+n+".rewrite", "from is required")
 			}
 		}
-		enum("sources."+n+".type", s.Type, "simplestreams", "wsl-distros", "oci-registry", "http", "local")
+		enum("sources."+n+".type", s.Type, "simplestreams", "wsl-distros", "cloud-images", "oci-registry", "http", "local")
 		if s.URL == "" {
 			add("sources."+n+".url", "required")
 		}

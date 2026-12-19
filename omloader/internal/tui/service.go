@@ -57,6 +57,7 @@ type SourceInfo struct {
 type CatalogItem struct {
 	OS, Release, Variant, Arch, Kind, Version string // Kind: container | vm
 	Size                                      int64
+	Name                                      string // default image name chosen by the source ("" = derived from the fields)
 }
 
 // Spec is the pull spec lxc:<os>/<release>/<variant>.

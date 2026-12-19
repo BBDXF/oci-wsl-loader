@@ -28,7 +28,7 @@ func TestBuiltinSources(t *testing.T) {
 	if c.DefaultSource != "lxc-images" {
 		t.Fatal(c.DefaultSource)
 	}
-	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images"} {
+	for _, n := range []string{"lxc-images", "ubuntu-releases", "ubuntu-daily", "lxd-images", "cloud-images"} {
 		if !c.Sources[n].IsEnabled() {
 			t.Fatalf("missing built-in source %s", n)
 		}
@@ -42,21 +42,29 @@ func TestBuiltinSources(t *testing.T) {
 			t.Fatal("dockerhub listed by default")
 		}
 	}
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "cernet,nju,tuna" {
-		t.Fatalf("lxc servers %s (USTC has no lxc-images and must not be listed)", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "ca,za" {
+		t.Fatalf("lxc servers %s (the CN mirrors serve zero-filled metadata since 2026-12 and were removed; USTC never had lxc-images)", got)
 	}
-	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "cernet,nju,tuna,ustc" {
+	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
 	}
-	b, err := c.SourceBases("lxc-images", "tuna")
-	if err != nil || b[0].Name != "tuna" || b[1].Name != "official" || b[0].URL != "https://mirrors.tuna.tsinghua.edu.cn/lxc-images" ||
-		b[0].Rel("streams/v1/index.json") != "meta/simplestreams/v1/index.json" || b[0].Rel("images/x") != "images/x" {
+	if got := strings.Join(c.ServerNames("cloud-images"), ","); got != "aliyun,bfsu,cernet,hit,huaweicloud,hust,iscas,netease,nju,pku,rackspace,sjtu,sustech,tencent,tuna,ustc,volces,xjtu,xtom" {
+		t.Fatal(got)
+	}
+	if b, err := c.SourceBases("cloud-images", "tuna"); err != nil || len(b) != 2 || b[0].Name != "tuna" || b[1].Name != "official" ||
+		b[0].Rel("https://dl-cdn.alpinelinux.org/alpine/v3.22/releases/cloud/a.qcow2") != "https://mirrors.tuna.tsinghua.edu.cn/alpine/v3.22/releases/cloud/a.qcow2" ||
+		b[0].Rel("https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS") != "https://cloud.debian.org/images/cloud/bookworm/latest/SHA512SUMS" {
+		t.Fatalf("cloud-images tuna bases: %+v %v", b, err)
+	}
+	b, err := c.SourceBases("lxc-images", "za")
+	if err != nil || b[0].Name != "za" || b[1].Name != "official" || b[0].URL != "https://za.images.linuxcontainers.org" ||
+		b[0].Rel("streams/v1/index.json") != "streams/v1/index.json" || b[0].Rel("images/x") != "images/x" {
 		t.Fatalf("%+v %v", b, err)
 	}
 	if b, _ := c.SourceBases("lxc-images", ""); len(b) != 1 || b[0].Name != "official" {
 		t.Fatalf("default is official only: %+v", b)
 	}
-	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 4 {
+	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 3 {
 		t.Fatalf("%+v", b)
 	}
 }
@@ -65,11 +73,14 @@ func TestSourcesOverrideAndRemove(t *testing.T) {
 	d := t.TempDir()
 	lo := wr(t, d, "lo.yaml", `sources:
   lxc-images:
-    mirror: nju
+    mirror: za
     servers:
-      tuna: {enabled: false}
-      nju: {url: "https://nju.example", path: /lxc/}
+      ca: {enabled: false}
+      za: {url: "https://za.example", path: /lxc/}
       corp: {title: Corp, url: "https://corp.example/lxc"}
+  wsl-distros:
+    servers:
+      tuna: {url: "https://tuna.example/distributions"}
   mint-corp:
     type: simplestreams
     url: https://mint.example/
@@ -86,12 +97,16 @@ default_source: mint-corp
 		t.Fatal(err)
 	}
 	c := &r.Config
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "cernet,corp,nju" {
-		t.Fatalf("tuna removed, corp added: %s", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "corp,za" {
+		t.Fatalf("ca disabled, corp added: %s", got)
 	}
 	b, _ := c.SourceBases("lxc-images", "")
-	if b[0].Name != "nju" || b[0].URL != "https://nju.example/lxc" || b[0].Rewrite == nil {
-		t.Fatalf("field-level merge keeps rewrite, takes url/path: %+v", b[0])
+	if b[0].Name != "za" || b[0].URL != "https://za.example/lxc" || b[0].Rewrite != nil {
+		t.Fatalf("override takes url/path, no rewrite invented: %+v", b[0])
+	}
+	wb, _ := c.SourceBases("wsl-distros", "tuna")
+	if len(wb) == 0 || wb[0].URL != "https://tuna.example/distributions" || len(wb[0].Rewrite) != 3 {
+		t.Fatalf("field-level merge keeps the built-in rewrite, takes the url: %+v", wb[0])
 	}
 	if c.Sources["lxc-images"].Servers["corp"].URL != "https://corp2.example/lxc" || c.Sources["lxc-images"].Servers["corp"].Title != "Corp" {
 		t.Fatal("later file wins per field")

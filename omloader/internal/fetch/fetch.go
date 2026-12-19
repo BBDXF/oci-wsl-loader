@@ -57,8 +57,8 @@ func New(cfg *config.Config, source string, offline bool, warn io.Writer) (*Fetc
 	if !cfg.SourceAllowed(source) {
 		return nil, fmt.Errorf("source %q is not in policy.allowed_sources", source)
 	}
-	if s.Type != "simplestreams" && s.Type != "http" && s.Type != "wsl-distros" {
-		return nil, fmt.Errorf("source %q has type %s: only simplestreams/wsl-distros/http sources are supported by pull", source, s.Type)
+	if s.Type != "simplestreams" && s.Type != "http" && s.Type != "wsl-distros" && s.Type != "cloud-images" {
+		return nil, fmt.Errorf("source %q has type %s: only simplestreams/wsl-distros/cloud-images/http sources are supported by pull", source, s.Type)
 	}
 	if warn == nil {
 		warn = io.Discard
@@ -326,6 +326,22 @@ func fileSHA(p string) (string, int64, error) {
 }
 
 func (f *Fetcher) download(ctx context.Context, u, sha string, size int64) error {
+	return f.downloadWith(ctx, u, sha, size, func(part string) (string, error) {
+		got, _, err := fileSHA(part)
+		if err != nil {
+			return "", err
+		}
+		if got != sha {
+			os.Remove(part)
+			return "", fmt.Errorf("%s: %w: got %s want %s", u, ErrDigest, got, sha)
+		}
+		return sha, nil
+	})
+}
+
+// downloadWith downloads u into the resumable part file named after key and lets verify check it: verify returns the
+// sha256 the verified file is committed to the cache under (or an error, after removing the part for a digest mismatch).
+func (f *Fetcher) downloadWith(ctx context.Context, u, sha string, size int64, verify func(part string) (string, error)) error {
 	part := f.Cache.Part(sha)
 	if err := os.MkdirAll(filepath.Dir(part), 0o755); err != nil {
 		return err
@@ -350,15 +366,11 @@ func (f *Fetcher) download(ctx context.Context, u, sha string, size int64) error
 		}
 		last = f.attempt(ctx, u, part, size)
 		if last == nil {
-			got, _, err := fileSHA(part)
+			commit, err := verify(part)
 			if err != nil {
 				return err
 			}
-			if got != sha {
-				os.Remove(part)
-				return fmt.Errorf("%s: %w: got %s want %s", u, ErrDigest, got, sha)
-			}
-			return f.Cache.Commit(part, sha)
+			return f.Cache.Commit(part, commit)
 		}
 		if ctx.Err() != nil || !retriable(last) {
 			break

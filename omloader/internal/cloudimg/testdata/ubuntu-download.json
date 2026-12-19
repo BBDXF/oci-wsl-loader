@@ -1,0 +1,162 @@
+{
+ "content_id": "com.ubuntu.cloud:released:download",
+ "creator": "climdb-download-streams-export",
+ "datatype": "image-downloads",
+ "format": "products:1.0",
+ "products": {
+  "com.ubuntu.cloud:server:18.04:amd64": {
+   "arch": "amd64",
+   "release": "bionic",
+   "release_codename": "Bionic Beaver",
+   "versions": {
+    "20230607": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "62fa110eeb0459c1ff166f897aeb9f78",
+       "path": "server/releases/bionic/release-20230607/ubuntu-18.04-server-cloudimg-amd64.img",
+       "sha256": "8dd2e6b5e5aad20c3f836123b300cba9861249408cbb07c359145a65d6bab6b6",
+       "size": 405667840
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "15b591fa1731fd0f49daaa4dc231a10d",
+       "path": "server/releases/bionic/release-20230607/ubuntu-18.04-server-cloudimg-amd64.manifest",
+       "sha256": "4bf2fa3de47d12cf10f7817fa8a61cc133cd8f660bb25c1ba2da81f53ff62c9f",
+       "size": 15936
+      }
+     }
+    }
+   }
+  },
+  "com.ubuntu.cloud:server:22.04:amd64": {
+   "arch": "amd64",
+   "release": "jammy",
+   "release_codename": "Jammy Jellyfish",
+   "versions": {
+    "20261213": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "ff87cdb022bc80d2149d42c14f60d53c",
+       "path": "server/releases/jammy/release-20261213/ubuntu-22.04-server-cloudimg-amd64.img",
+       "sha256": "3b788f8261b332ecda073aae2d3eed458b54a824479c045a4902bc4861932143",
+       "size": 704048128
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "830b43afb3e5d9627dee650b3257979a",
+       "path": "server/releases/jammy/release-20261213/ubuntu-22.04-server-cloudimg-amd64.manifest",
+       "sha256": "50f08dabad1e74e2b3e31c98d4fe339f26218ae4b03ca7b7659734508fe42cde",
+       "size": 18943
+      }
+     }
+    }
+   }
+  },
+  "com.ubuntu.cloud:server:24.04:amd64": {
+   "arch": "amd64",
+   "release": "noble",
+   "release_codename": "Noble Numbat",
+   "versions": {
+    "20260926": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "0a01cf41ac7b059e4ada1105227c7e8d",
+       "path": "server/releases/noble/release-20260926/ubuntu-24.04-server-cloudimg-amd64.img",
+       "sha256": "6a81c37564db9b1ee84e141922625e1d7c5b389b99bb3c572e0243607d5bb4d2",
+       "size": 625612288
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "27f67ee4f87b9a27729d1660def253bc",
+       "path": "server/releases/noble/release-20260926/ubuntu-24.04-server-cloudimg-amd64.manifest",
+       "sha256": "cfe3667617da8f136b7a1673e197d46dbb99cdc248a73f4457ad0ffcfc9796eb",
+       "size": 21262
+      }
+     }
+    },
+    "20261017": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "4fe3c9dbc21d6ff86cd81f33cd27367e",
+       "path": "server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.img",
+       "sha256": "04e8f2461a16a44e78a370284471f29616cdd9baf1893df25807b71f985b6c94",
+       "size": 621284352
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "d26cf466576f4925abe73c8d45299c2a",
+       "path": "server/releases/noble/release-20261017/ubuntu-24.04-server-cloudimg-amd64.manifest",
+       "sha256": "78d7da6ab1556daa6c0f685bf4e0e3da36395f170e8fad411d7ba032f14d08c2",
+       "size": 21275
+      }
+     }
+    },
+    "20261213": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "e030fd6c211c9194dad1880d355905d2",
+       "path": "server/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img",
+       "sha256": "ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2",
+       "size": 607870464
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "caf0638505cd53f14ea9369e23170683",
+       "path": "server/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.manifest",
+       "sha256": "82a38544389d349ab92a53e25e731f7432eaf7d078a801102df825dca25f98d2",
+       "size": 21387
+      }
+     }
+    }
+   }
+  },
+  "com.ubuntu.cloud:server:24.04:arm64": {
+   "arch": "arm64",
+   "release": "noble",
+   "versions": {
+    "20261213": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "44292fa1b2bacbdec510caf3eb603451",
+       "path": "server/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-arm64.img",
+       "sha256": "ea34206e23c020547e9545654f3ac9369bfd6e02b5d29e0686b143a14cbe73a7",
+       "size": 604539392
+      }
+     }
+    }
+   }
+  },
+  "com.ubuntu.cloud:server:26.04:amd64": {
+   "arch": "amd64",
+   "release": "resolute",
+   "release_codename": "Resolute Raccoon",
+   "versions": {
+    "20261212": {
+     "items": {
+      "disk1.img": {
+       "ftype": "disk1.img",
+       "md5": "8e74ff4bff812eb895f4ef56ca89b550",
+       "path": "server/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.img",
+       "sha256": "3deac6366b7ab3a2f0c60e96292362ec707ea245c8a5d3cbdff02f5afaa6f1c0",
+       "size": 846237696
+      },
+      "manifest": {
+       "ftype": "manifest",
+       "md5": "184585852c1e9dc7f3d44626003bd2bf",
+       "path": "server/releases/resolute/release-20261212/ubuntu-26.04-server-cloudimg-amd64.manifest",
+       "sha256": "767f895cbf3fd2e476e5007b93910478af38e68cf08b11c62fef40b2c386d7bf",
+       "size": 20728
+      }
+     }
+    }
+   }
+  }
+ },
+ "updated": "Mon, 14 Dec 2026 21:17:15 +0000"
+}

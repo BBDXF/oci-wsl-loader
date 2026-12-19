@@ -321,16 +321,34 @@ func importLXDVMQcow2(o Options, tmp string) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := filepath.Join(tmp, "base.qcow2")
-	fmt.Fprintf(o.Warn, "import: [1/1] converting the VM disk to the qcow2 base (qemu-img convert)\n")
-	if out, err := o.Runner.Run("qemu-img", "convert", "-O", "qcow2", disk, base); err != nil {
-		os.Remove(base)
-		return nil, convertError(err, out, base)
+	od := o
+	od.Path = disk
+	y, err := importDiskQcow2(od, tmp)
+	if err != nil {
+		return nil, err
 	}
-	y := map[string]any{"name": o.Name, "type": "lxd-vm", "format": "qcow2", "base": "base.qcow2",
-		"snapshots": map[string]any{"mode": "qcow2-chain"}, "vm": map[string]any{"display": "vnc"}}
 	if len(templates) > 0 {
 		y["lxd_templates"] = templates
 	}
 	return y, nil
+}
+
+// importDiskQcow2 imports a bare VM disk (qcow2/raw/vmdk/vhdx: whatever qemu-img reads, e.g. a distributor's cloud image) at
+// o.Path as the qcow2 base of a qcow2-chain image. The disk is re-encoded uncompressed so reads through the snapshot chain
+// stay fast; the guest boots through UEFI with its own bootloader.
+func importDiskQcow2(o Options, tmp string) (map[string]any, error) {
+	if o.Runner == nil {
+		return nil, fmt.Errorf("no runner")
+	}
+	if st, err := os.Stat(o.Path); err != nil || st.IsDir() {
+		return nil, fmt.Errorf("vm disk %s: not a file", o.Path)
+	}
+	base := filepath.Join(tmp, "base.qcow2")
+	fmt.Fprintf(o.Warn, "import: [1/1] converting the VM disk to the qcow2 base (qemu-img convert)\n")
+	if out, err := o.Runner.Run("qemu-img", "convert", "-O", "qcow2", o.Path, base); err != nil {
+		os.Remove(base)
+		return nil, convertError(err, out, base)
+	}
+	return map[string]any{"name": o.Name, "type": "lxd-vm", "format": "qcow2", "base": "base.qcow2",
+		"snapshots": map[string]any{"mode": "qcow2-chain"}, "vm": map[string]any{"display": "vnc"}}, nil
 }

@@ -661,9 +661,12 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 		}
 		out := make([]tui.CatalogItem, 0, len(ds))
 		for i, d := range ds {
-			out = append(out, tui.CatalogItem{OS: strings.ToLower(d.Family), Release: d.Name, Variant: "wsl", Arch: d.Arch, Kind: "container", Version: wslVersion(d), Size: sizes[i]})
+			out = append(out, tui.CatalogItem{OS: strings.ToLower(d.Family), Release: d.Name, Variant: "wsl", Arch: d.Arch, Kind: "container", Version: wslVersion(d), Size: sizes[i], Name: wslImageName(d.Name)})
 		}
 		return out, nil
+	}
+	if isCloudSource(c, source) {
+		return cloudItems(ctx, fe)
 	}
 	cat, err := fe.Catalog(ctx)
 	if err != nil {
@@ -680,8 +683,8 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 }
 
 func (s *realSvc) DefaultPullName(it tui.CatalogItem) string {
-	if it.Variant == "wsl" { // WSL distro: Release is its wsl name (Ubuntu-24.04)
-		return wslImageName(it.Release)
+	if it.Name != "" {
+		return it.Name
 	}
 	n := strings.ToLower(it.OS + "-" + it.Release)
 	if it.Variant != "default" {

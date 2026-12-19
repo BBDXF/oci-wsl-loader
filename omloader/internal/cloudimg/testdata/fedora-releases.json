@@ -1,0 +1,83 @@
+[
+ {
+  "version": "45 Beta",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/test/45_Beta/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base",
+  "sha256": "50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
+  "size": "606732288"
+ },
+ {
+  "version": "45 Beta",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/test/45_Beta/Cloud/x86_64/images/Fedora-Cloud-Base-UEFI-UKI-45-1.4.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base_UKI",
+  "sha256": "b8da44c0c57fa3e98cf2e4c85b6ca8b93365e1ed9e05ddd996bbc9a3a116a491",
+  "size": "662634496"
+ },
+ {
+  "version": "45",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base",
+  "sha256": "50bdc5e70f6a24f540932d15411c1c6ae9fcfa40fb990d876d83c5cc823b2ad0",
+  "size": "606732288"
+ },
+ {
+  "version": "45",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/45/Cloud/x86_64/images/Fedora-Cloud-Base-UEFI-UKI-45-1.4.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base_UKI",
+  "sha256": "b8da44c0c57fa3e98cf2e4c85b6ca8b93365e1ed9e05ddd996bbc9a3a116a491",
+  "size": "662634496"
+ },
+ {
+  "version": "44",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base",
+  "sha256": "28680fe5b371a5a82ebf43a31926e086a168e59949d03969c5093e7071f90b7f",
+  "size": "583729152"
+ },
+ {
+  "version": "44",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-UEFI-UKI-44-1.7.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base_UKI",
+  "sha256": "2b0af3e6bf4add3695e52df5db3b2eb48d081ab38963ae48c35fca45d5c31b64",
+  "size": "630784000"
+ },
+ {
+  "version": "43",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/43/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-43-1.6.x86_64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base",
+  "sha256": "846574c8a97cd2d8dc1f231062d73107cc85cbbbda56335e264a46e3a6c8ab2f",
+  "size": "583335936"
+ },
+ {
+  "version": "45 Beta",
+  "arch": "x86_64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/test/45_Beta/Workstation/x86_64/iso/Fedora-Workstation-Live-45-1.4.x86_64.iso",
+  "variant": "Workstation",
+  "subvariant": "Workstation",
+  "sha256": "68338c6bfe4f0d64151f2e47efe9f44a8855ad05b460e56b844fb3fa2c9a3beb",
+  "size": "2925092864"
+ },
+ {
+  "version": "45 Beta",
+  "arch": "aarch64",
+  "link": "https://download.fedoraproject.org/pub/fedora/linux/releases/test/45_Beta/Cloud/aarch64/images/Fedora-Cloud-Base-Generic-45-1.4.aarch64.qcow2",
+  "variant": "Cloud",
+  "subvariant": "Cloud_Base",
+  "sha256": "1632acc8bc14d45b6c9596a0acc71b070d3748d1abdcf1a519be5c983bb0286c",
+  "size": "596705280"
+ }
+]

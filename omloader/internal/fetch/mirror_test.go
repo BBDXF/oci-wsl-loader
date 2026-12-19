@@ -2,10 +2,14 @@ package fetch
 
 import (
 	"context"
+	"crypto/sha512"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,5 +207,61 @@ func TestBlobURLMirrorRewrite(t *testing.T) {
 	}
 	if _, err := f.BlobURL(context.Background(), official, strings.Repeat("0", 64), 0); err == nil {
 		t.Fatal("a wrong sha256 must fail")
+	}
+}
+
+// TestBlobURLSumSha512Only: a distributor that publishes only a sha512 (Debian): the download is verified against it,
+// cached under its sha256 and found again without a download; a wrong digest is refused.
+func TestBlobURLSumSha512Only(t *testing.T) {
+	var hits int32
+	srv := fileServer(&hits)
+	defer srv.Close()
+	f := newF(t, mkCfg(t, srv.URL), false)
+	h := sha512.Sum512(payload)
+	want := hex.EncodeToString(h[:])
+	p, err := f.BlobURLSum(context.Background(), srv.URL+"/f.bin", "", want, 0)
+	if err != nil || filepath.Base(p) != sum(payload) {
+		t.Fatalf("%q %v (must be cached under the sha256 %s)", p, err, sum(payload))
+	}
+	before := atomic.LoadInt32(&hits)
+	if p2, err := f.BlobURLSum(context.Background(), srv.URL+"/f.bin", "", want, 0); err != nil || p2 != p || atomic.LoadInt32(&hits) != before {
+		t.Fatalf("second pull must come from the cache: %v hits %d -> %d", err, before, atomic.LoadInt32(&hits))
+	}
+	f2 := newF(t, mkCfg(t, srv.URL), false)
+	if _, err := f2.BlobURLSum(context.Background(), srv.URL+"/f.bin", "", strings.Repeat("0", 128), 0); err == nil {
+		t.Fatal("a wrong sha512 must fail")
+	}
+	if _, err := f2.BlobURLSum(context.Background(), srv.URL+"/f.bin", "", "", 0); err == nil {
+		t.Fatal("no checksum at all must fail")
+	}
+}
+
+// TestGetDocOfficialFirstThenMirror: documents are read from the official URL, a mirror's rewrite of it is only the
+// fallback, and the document is cached.
+func TestGetDocOfficialFirstThenMirror(t *testing.T) {
+	var hits []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits = append(hits, r.URL.Path)
+		if r.URL.Path == "/mirror/CHECKSUM" {
+			w.Write([]byte("from mirror"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	c := mkCfg(t, deadURL())
+	c.Sources["lxc-images"] = config.Source{Type: "cloud-images", URL: deadURL(), Mirror: "m",
+		Servers: map[string]config.Mirror{"m": {URL: deadURL(), Rewrite: []config.Rewrite{{From: srv.URL + "/official/", To: srv.URL + "/mirror/"}}}}}
+	f := newF(t, c, false)
+	b, err := f.GetDoc(context.Background(), srv.URL+"/official/CHECKSUM")
+	if err != nil || string(b) != "from mirror" {
+		t.Fatalf("%q %v", b, err)
+	}
+	if len(hits) != 2 || hits[0] != "/official/CHECKSUM" || hits[1] != "/mirror/CHECKSUM" {
+		t.Fatalf("official first, then the mirror: %v", hits)
+	}
+	hits = nil
+	if b, err := f.GetDoc(context.Background(), srv.URL+"/official/CHECKSUM"); err != nil || string(b) != "from mirror" || len(hits) != 0 {
+		t.Fatalf("second read is cached: %q %v %v", b, err, hits)
 	}
 }

@@ -15,6 +15,8 @@ network:
 sources:
   lxc-images:
     mirrors: [https://m.example/lxc]
+    servers:
+      corp: {title: Corp, url: "https://corp.example/lxc", region: cn}
     rewrite:
       - {from: "https://images.linuxcontainers.org", to: "https://m.example/lxc"}
 policy:
@@ -25,7 +27,7 @@ policy:
 		t.Fatal(err)
 	}
 	m := r.Config.SourceMirrors("lxc-images")
-	if len(m) != 4 || m[0] != "https://m.example/lxc" || !strings.Contains(m[1], "cernet") || !strings.Contains(m[3], "tsinghua") {
+	if len(m) != 2 || m[0] != "https://m.example/lxc" || !strings.Contains(m[1], "corp.example") {
 		t.Fatalf("%v", m)
 	}
 	if !r.Config.SourceAllowed("lxc-images") || r.Config.SourceAllowed("dockerhub") || r.Config.SourceUsable("dockerhub") {
