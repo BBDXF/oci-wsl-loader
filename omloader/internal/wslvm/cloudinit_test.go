@@ -66,3 +66,9 @@ func TestArgsSeedAndPassword(t *testing.T) {
 		t.Errorf("spice with password: %s", j)
 	}
 }
+
+func TestUserDataMasksIncusAgent(t *testing.T) {
+	if ud := (Seed{InstanceID: "i"}).UserData(); !strings.Contains(ud, "bootcmd:") || !strings.Contains(ud, "mask --now incus-agent.service") {
+		t.Fatalf("incus-agent must be masked:\n%s", ud)
+	}
+}

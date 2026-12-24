@@ -58,6 +58,9 @@ func (s Seed) UserData() string {
 		fmt.Fprintf(&b, "keyboard:\n  layout: %s\n", q(s.Keymap))
 	}
 	b.WriteString("ssh_pwauth: true\n")
+	// LXD/Incus VM images ship incus-agent, which needs the Incus-provided agent drive and 9p share; QEMU here has neither, so it
+	// would fail and restart every few seconds. Not needed for anything: mask it (a no-op where it does not exist).
+	b.WriteString("bootcmd:\n  - [ sh, -c, 'command -v systemctl >/dev/null 2>&1 && systemctl mask --now incus-agent.service lxd-agent.service >/dev/null 2>&1 || true' ]\n")
 	if len(s.Users) > 0 {
 		b.WriteString("users:\n")
 		for _, u := range s.Users {
