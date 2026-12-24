@@ -648,11 +648,18 @@ func (m *Model) opKey(k Key) {
 		m.help, m.helpTop = true, 0
 		return
 	}
+	if !fin && m.op.Detach && (act == "back" || k.Rune == 'q' && k.Name == "") {
+		act = "cancel" // a lookup has nothing to clean up: Esc/q abort it like Ctrl+C
+	}
 	switch act {
 	case "cancel":
 		if !fin {
 			m.op.Cancel()
 			m.say(L.Cancelled)
+			if m.op.Detach {
+				m.op.handled = true // the result of a cancelled lookup is dropped
+				m.closeOp()
+			}
 		}
 		return
 	case "up":

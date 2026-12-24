@@ -1,7 +1,9 @@
 package tui
 
 import (
+	"context"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"testing"
@@ -1067,4 +1069,18 @@ func TestLeftGoesBack(t *testing.T) {
 	if m.Screen != ScrImages {
 		t.Fatal("left on the pull sources list goes back to Images")
 	}
+}
+
+// A catalog lookup that hangs on the network must be abortable at once with Esc.
+func TestDetachableOpCancelClosesView(t *testing.T) {
+	m, _ := newModel(t, false)
+	block := make(chan struct{})
+	defer close(block)
+	op := m.startOp("Loading catalog: x", func(ctx context.Context, w io.Writer) error { <-block; return nil }, func(error) { t.Error("result of a cancelled lookup must be dropped") })
+	op.Detach = true
+	m.Update(N("esc"))
+	if m.op != nil {
+		t.Fatal("view still open after Esc")
+	}
+	m.Tick()
 }

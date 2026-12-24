@@ -30,6 +30,7 @@ type Op struct {
 	lastT     time.Time
 	speed     float64
 	Cancelled bool
+	Detach    bool // Esc closes the view at once (read-only network lookups): the goroutine ends on its own after the cancel
 }
 
 // StartOp runs fn in a goroutine. onDone (may be nil) runs later on the UI goroutine via Model.Tick.

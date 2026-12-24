@@ -654,6 +654,9 @@ func (s *realSvc) Catalog(ctx context.Context, source string, f tui.Filter) ([]t
 	if err != nil {
 		return nil, err
 	}
+	// Loading a catalog is a lookup, not a download: give up after a bounded time instead of retrying every server for minutes.
+	ctx, cancelCat := context.WithTimeout(ctx, catalogDeadline(c))
+	defer cancelCat()
 	if isWSLSource(c, source) {
 		ds, sizes, err := wslCatalog(ctx, fe, "amd64")
 		if err != nil {
@@ -1024,4 +1027,16 @@ func vmNote(v vmInfo) string {
 		p = append(p, "password "+v.Pass)
 	}
 	return strings.Join(p, "   ")
+}
+
+// catalogDeadline bounds one catalog load in the TUI: a few network timeouts (at least 30 s, at most 90 s).
+func catalogDeadline(c *config.Config) time.Duration {
+	d := time.Duration(c.Network.TimeoutSec) * 3 * time.Second
+	if d < 30*time.Second {
+		d = 30 * time.Second
+	}
+	if d > 90*time.Second {
+		d = 90 * time.Second
+	}
+	return d
 }

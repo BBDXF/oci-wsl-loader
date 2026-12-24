@@ -62,7 +62,7 @@ func (m *Model) loadCatalog(src string) {
 	m.csource = src
 	var items []CatalogItem
 	f := m.filter
-	m.startOp("Loading catalog: "+src, func(ctx context.Context, w io.Writer) error {
+	op := m.startOp("Loading catalog: "+src, func(ctx context.Context, w io.Writer) error {
 		var err error
 		items, err = m.Svc.Catalog(ctx, src, f)
 		if err == nil {
@@ -79,6 +79,7 @@ func (m *Model) loadCatalog(src string) {
 			m.closeOp()
 		}
 	})
+	op.Detach = true
 }
 
 func (m *Model) pullKey(k Key, act string) {
@@ -109,7 +110,7 @@ func (m *Model) pullKey(k Key, act string) {
 	case k.Rune == 't':
 		if m.ssel < len(m.sources) {
 			name := m.SourceRef(m.sources[m.ssel])
-			m.startOp(L.SourceTest+": "+name, func(ctx context.Context, w io.Writer) error { return m.Svc.SourceTest(ctx, name, w) }, nil)
+			m.startOp(L.SourceTest+": "+name, func(ctx context.Context, w io.Writer) error { return m.Svc.SourceTest(ctx, name, w) }, nil).Detach = true
 		}
 	case k.Rune == '/':
 		if m.catAll != nil {
