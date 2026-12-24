@@ -267,9 +267,6 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}
 	cfg := wslvm.Config{Name: key, Index: b.index, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
 		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}
-	if seed != nil {
-		cfg.SeedURL = fmt.Sprintf("http://%s:%d/", wslvm.SeedHost, wslvm.SeedPort(b.index))
-	}
 	if pass != "" && display != wslvm.DisplayNone {
 		cfg.VNCPasswordFile = filepath.Join(vmRunDir(key), "vnc.pw")
 	}
@@ -323,12 +320,11 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	p := wslvm.PortsFor(b.index)
 	info := vmInfo{Key: key, Display: display, SSH: fmt.Sprintf("localhost:%d", p.SSH), RDP: fmt.Sprintf("localhost:%d", p.RDP), Pass: pass}
 	if seed != nil {
-		ss, err := wslvm.ServeSeed(fmt.Sprintf("127.0.0.1:%d", wslvm.SeedPort(b.index)), *seed)
-		if err != nil {
-			fmt.Fprintf(errw, "warning: cannot serve the first-boot data to the guest (%v): the VM boots without the wizard's account/hostname settings\n", err)
-			cfg.SeedURL = ""
+		dir := filepath.Join(vmRunDir(key), "cidata")
+		if err := seed.WriteDir(dir); err != nil {
+			fmt.Fprintf(errw, "warning: cannot prepare the first-boot data for the guest (%v): the VM boots without the wizard's account/hostname settings\n", err)
 		} else {
-			defer ss.Close()
+			cfg.SeedDir = dir
 		}
 	}
 	var web io.Closer

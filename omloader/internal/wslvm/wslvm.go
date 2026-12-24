@@ -52,8 +52,8 @@ type Config struct {
 	Binary   string // "" = qemu-system-x86_64
 	NoKVM    bool   // tests: run without KVM acceleration
 	Hostname string
-	// SeedURL (cloud-init NoCloud over HTTP, e.g. http://10.0.2.2:8140/) is handed to the guest through SMBIOS ("" = none).
-	SeedURL string
+	// SeedDir (the cloud-init NoCloud files, see Seed.WriteDir) is presented to the guest as a FAT disk labelled CIDATA ("" = none).
+	SeedDir string
 	// VNCPasswordFile holds the VNC/SPICE password (QEMU secret object, file mode 0600); "" = no password.
 	VNCPasswordFile string
 	// VNCPassword is only shown in the banner (the secret itself is read from VNCPasswordFile).
@@ -116,8 +116,9 @@ func (c Config) Args() ([]string, error) {
 		"-nodefaults", "-no-user-config",
 		"-serial", "mon:stdio",
 	}
-	if c.SeedURL != "" {
-		a = append(a, "-smbios", "type=1,serial=ds=nocloud-net;s="+strings.ReplaceAll(c.SeedURL, ",", ",,"))
+	if c.SeedDir != "" {
+		a = append(a, "-blockdev", "driver=vvfat,node-name=cidata,dir="+strings.ReplaceAll(c.SeedDir, ",", ",,")+",label=CIDATA,fat-type=16,read-only=on",
+			"-device", "scsi-hd,bus=scsi0.0,drive=cidata")
 	}
 	pw := ""
 	if c.VNCPasswordFile != "" {

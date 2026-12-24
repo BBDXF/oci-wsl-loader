@@ -2,21 +2,15 @@ package wslvm
 
 import (
 	"fmt"
-	"net"
-	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
-// The first-boot wizard of a VM (hostname, timezone, locale, keymap, account) reaches the guest through
-// cloud-init's NoCloud data source: the guest fetches user-data / meta-data over QEMU's user-mode network
-// from a tiny HTTP server run by the loader (the guest sees the host's loopback as 10.0.2.2). Images without
-// cloud-init simply ignore it.
-
-// SeedHost is the host as seen from a guest behind QEMU user-mode networking.
-const SeedHost = "10.0.2.2"
-
-// SeedPort is the loopback port of the seed server of instance index.
-func SeedPort(index int) int { return 8140 + index }
+// The first-boot wizard of a VM (hostname, timezone, locale, keymap, account) reaches the guest through cloud-init's NoCloud data
+// source, from a small FAT disk labelled CIDATA that QEMU builds from a directory (Seed.WriteDir, Config.SeedDir). A local disk
+// works before the network is up (a network seed did not: the LXD Ubuntu images have no network configuration of their own).
+// Images without cloud-init simply ignore it.
 
 // SeedUser is one account to create.
 type SeedUser struct {
@@ -100,37 +94,20 @@ func orStr(v, d string) string {
 	return v
 }
 
-// SeedHandler serves the NoCloud files.
-func SeedHandler(s Seed) http.Handler {
-	mux := http.NewServeMux()
-	text := func(body string) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-			fmt.Fprint(w, body)
+// NetworkConfig is the NoCloud network-config: DHCP on every ethernet NIC. Some images (the LXD Ubuntu ones) have no network
+// configuration of their own, so without it the guest has no network at all.
+const NetworkConfig = "version: 2\nethernets:\n  all:\n    match:\n      name: \"e*\"\n    dhcp4: true\n"
+
+// WriteDir writes the NoCloud files (user-data, meta-data, vendor-data, network-config) into dir. QEMU presents the directory
+// to the guest as a small FAT disk labelled CIDATA, which cloud-init finds before the network is up (see Config.SeedDir).
+func (s Seed) WriteDir(dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for name, body := range map[string]string{"user-data": s.UserData(), "meta-data": s.MetaData(), "vendor-data": "", "network-config": NetworkConfig} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			return err
 		}
 	}
-	mux.HandleFunc("/user-data", text(s.UserData()))
-	mux.HandleFunc("/meta-data", text(s.MetaData()))
-	mux.HandleFunc("/vendor-data", text(""))
-	return mux
+	return nil
 }
-
-// SeedServer is the running HTTP server.
-type SeedServer struct {
-	Addr string
-	srv  *http.Server
-}
-
-// ServeSeed listens on addr (loopback) and serves the seed in the background.
-func ServeSeed(addr string, s Seed) (*SeedServer, error) {
-	ln, err := net.Listen("tcp", addr)
-	if err != nil {
-		return nil, err
-	}
-	ss := &SeedServer{Addr: ln.Addr().String(), srv: &http.Server{Handler: SeedHandler(s)}}
-	go ss.srv.Serve(ln)
-	return ss, nil
-}
-
-// Close stops the server.
-func (s *SeedServer) Close() error { return s.srv.Close() }
