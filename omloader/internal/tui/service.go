@@ -74,6 +74,9 @@ type StoreStatus struct {
 	Size, Alloc int64
 	Total, Free int64
 	FreePct     float64
+	HostDrive   string // WSL: the Windows drive holding the distro's VHDX ("" = unknown)
+	HostTotal   int64
+	HostFree    int64
 	MinFreePct  int
 	State       string // clean | dirty | ...
 	Attached    bool

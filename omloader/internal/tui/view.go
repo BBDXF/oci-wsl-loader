@@ -634,7 +634,13 @@ func (m *Model) drawStorage(c *Canvas) {
 		rows = append(rows, [2]string{"file size", human(s.Size) + " (allocated " + human(s.Alloc) + ")"},
 			[2]string{"ext4 state", s.State}, [2]string{"attached", fmt.Sprint(s.Attached)})
 	}
-	rows = append(rows, [2]string{"fs free", fmt.Sprintf("%s of %s (%.1f%%)", human(s.Free), human(s.Total), s.FreePct)})
+	if s.HostDrive != "" {
+		// WSL: the ext4 size is the VHDX's virtual size, not real space; the Windows drive under it is the real limit.
+		rows = append(rows, [2]string{"fs (virtual)", fmt.Sprintf("%s free of %s -- the VHDX's virtual size, not real space", human(s.Free), human(s.Total))},
+			[2]string{"host free", fmt.Sprintf("%s of %s on Windows drive %s (%.1f%%)", human(s.HostFree), human(s.HostTotal), s.HostDrive, s.FreePct)})
+	} else {
+		rows = append(rows, [2]string{"fs free", fmt.Sprintf("%s of %s (%.1f%%)", human(s.Free), human(s.Total), s.FreePct)})
+	}
 	y := 3
 	for _, r := range rows {
 		c.Put(2, y, fmt.Sprintf("%-12s %s", r[0], trunc(r[1], m.W-18)), StNormal)

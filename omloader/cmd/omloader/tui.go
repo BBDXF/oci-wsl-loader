@@ -786,6 +786,13 @@ func (s *realSvc) Store() (tui.StoreStatus, error) {
 	}
 	if t, f, pct, err := snapmgr.FreePercent(s.snapRoot, nil); err == nil {
 		st.Total, st.Free, st.FreePct = int64(t), int64(f), pct
+		// WSL: df shows the VHDX's virtual size; what can really be written is bounded by the Windows drive under it.
+		if h, ok := hostDisk(); ok && h.Total > 0 && h.Free < st.Free {
+			st.HostDrive, st.HostTotal, st.HostFree = h.Drive, h.Total, h.Free
+			st.FreePct = float64(h.Free) / float64(h.Total) * 100
+		} else if ok {
+			st.HostDrive, st.HostTotal, st.HostFree = h.Drive, h.Total, h.Free
+		}
 	}
 	st.Path = s.snapRoot
 	switch {
