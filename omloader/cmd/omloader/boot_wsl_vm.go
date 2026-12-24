@@ -383,9 +383,9 @@ func vmSeed(res *config.Resolved, ini *boot.InitState, image string, index int, 
 		return false
 	}
 	s := &wslvm.Seed{InstanceID: key + "-" + ini.Hash()[:8]}
-	if !keep(boot.FHostname) {
-		s.Hostname = boot.ScaleInitHostname(ini.Hostname, image, index)
-	}
+	// The hostname is always set, even when the wizard row was left on what "the image provides": for an LXD VM image that is a
+	// template LXD fills in, which plain QEMU never does (the guest would keep its build-time name or fall back to "localhost").
+	s.Hostname = boot.ScaleInitHostname(ini.Hostname, image, index)
 	if !keep(boot.FTimezone) {
 		s.Timezone = ini.Timezone
 	}

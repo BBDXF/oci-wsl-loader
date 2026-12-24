@@ -76,6 +76,16 @@ func (s Seed) UserData() string {
 			}
 		}
 	}
+	// A cloud-init user without a shell gets /bin/sh; give the accounts bash wherever it exists (Alpine has none).
+	var bash []string
+	for _, u := range s.Users {
+		if u.Shell == "" {
+			bash = append(bash, q(u.Name))
+		}
+	}
+	if len(bash) > 0 {
+		fmt.Fprintf(&b, "runcmd:\n  - [ sh, -c, 'for u in %s; do [ -x /bin/bash ] && usermod -s /bin/bash \"$u\" || true; done' ]\n", strings.ReplaceAll(strings.Join(bash, " "), "'", ""))
+	}
 	if s.RootPassword != "" {
 		fmt.Fprintf(&b, "chpasswd:\n  expire: false\n  list: |\n    root:%s\n", strings.NewReplacer("\n", "", "\r", "").Replace(s.RootPassword))
 	}

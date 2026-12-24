@@ -63,3 +63,10 @@ func TestUserDataMasksIncusAgent(t *testing.T) {
 		t.Fatalf("incus-agent must be masked:\n%s", ud)
 	}
 }
+
+func TestUserDataBashShell(t *testing.T) {
+	ud := Seed{InstanceID: "i", Users: []SeedUser{{Name: "oci"}, {Name: "x", Shell: "/bin/zsh"}}}.UserData()
+	if !strings.Contains(ud, "runcmd:") || !strings.Contains(ud, "for u in oci;") {
+		t.Fatalf("the default-shell account must get bash, the one with its own shell must not:\n%s", ud)
+	}
+}
