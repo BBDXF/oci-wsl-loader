@@ -35,7 +35,7 @@ func (s *realSvc) Header() tui.HeaderInfo {
 		h.StoreKind = "ram"
 		h.StoreTotal = 0
 	}
-	if t, f, _, err := snapmgr.FreePercent(s.imagesRoot, nil); err == nil && t >= f {
+	if t, f, _, err := snapmgr.FreePercent(s.imagesRoot, snapmgr.RealStatfs); err == nil && t >= f {
 		h.ImagesUsed = int64(t - f)
 	}
 	var ips []string

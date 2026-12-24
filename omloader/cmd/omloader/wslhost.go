@@ -3,13 +3,17 @@ package main
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	"omloader/internal/snapmgr"
 )
 
 // Inside WSL2 the distro's root filesystem is a sparse VHDX whose *virtual* size (1 TB by default) is what df reports; the space that
@@ -120,4 +124,35 @@ func lookupHostDisk(distro string) (hostDiskInfo, error) {
 		return hostDiskInfo{}, err
 	}
 	return hostDiskInfo{Drive: drive, Total: t, Free: f}, nil
+}
+
+func init() {
+	snapmgr.DiskCap = func(string) (uint64, uint64, bool) {
+		h, ok := hostDisk()
+		return uint64(h.Total), uint64(h.Free), ok
+	}
+}
+
+// dirAllocated is the disk space (allocated blocks, so sparse files count what they really use) of everything below dirs.
+func dirAllocated(dirs ...string) int64 {
+	var n int64
+	seen := map[string]bool{}
+	for _, d := range dirs {
+		if d == "" || seen[d] {
+			continue
+		}
+		seen[d] = true
+		filepath.WalkDir(d, func(p string, e fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if fi, err := e.Info(); err == nil {
+				if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+					n += st.Blocks * 512
+				}
+			}
+			return nil
+		})
+	}
+	return n
 }

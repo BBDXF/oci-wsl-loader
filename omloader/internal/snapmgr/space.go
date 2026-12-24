@@ -34,14 +34,32 @@ func nearestExisting(p string) string {
 	}
 }
 
-// FreePercent returns the free percentage of the filesystem holding path.
+// DiskCap, when set (WSL), returns the real capacity behind path when the filesystem's own size is only virtual: inside WSL2
+// the root ext4 is a sparse VHDX of 1 TB while the Windows drive under it may be far smaller. ok=false = no cap.
+var DiskCap func(path string) (total, free uint64, ok bool)
+
+// sameDev reports whether a and b are on the same device.
+func sameDev(a, b string) bool {
+	var x, y syscall.Stat_t
+	return syscall.Stat(a, &x) == nil && syscall.Stat(b, &y) == nil && x.Dev == y.Dev
+}
+
+// FreePercent returns the free percentage of the filesystem holding path (with fn == nil: the real filesystem, bounded by
+// DiskCap when the path lives on the distro's root disk). A non-nil fn is used as given.
 func FreePercent(path string, fn StatfsFunc) (total, free uint64, pct float64, err error) {
+	capped := fn == nil
 	if fn == nil {
 		fn = RealStatfs
 	}
-	total, free, err = fn(nearestExisting(path))
+	p := nearestExisting(path)
+	total, free, err = fn(p)
 	if err != nil {
 		return 0, 0, 0, err
+	}
+	if capped && DiskCap != nil && sameDev(p, "/") {
+		if t, f, ok := DiskCap(p); ok && t > 0 && f < free {
+			total, free = t, f
+		}
 	}
 	if total == 0 {
 		return 0, 0, 0, fmt.Errorf("statfs %s: zero size filesystem", path)

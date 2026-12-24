@@ -641,6 +641,9 @@ func (m *Model) drawStorage(c *Canvas) {
 	} else {
 		rows = append(rows, [2]string{"fs free", fmt.Sprintf("%s of %s (%.1f%%)", human(s.Free), human(s.Total), s.FreePct)})
 	}
+	if s.Used > 0 {
+		rows = append(rows, [2]string{"omloader uses", human(s.Used) + " (images, cache and data on the root disk)"})
+	}
 	y := 3
 	for _, r := range rows {
 		c.Put(2, y, fmt.Sprintf("%-12s %s", r[0], trunc(r[1], m.W-18)), StNormal)

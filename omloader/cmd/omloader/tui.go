@@ -786,15 +786,18 @@ func (s *realSvc) Store() (tui.StoreStatus, error) {
 	}
 	if t, f, pct, err := snapmgr.FreePercent(s.snapRoot, nil); err == nil {
 		st.Total, st.Free, st.FreePct = int64(t), int64(f), pct
-		// WSL: df shows the VHDX's virtual size; what can really be written is bounded by the Windows drive under it.
-		if h, ok := hostDisk(); ok && h.Total > 0 && h.Free < st.Free {
-			st.HostDrive, st.HostTotal, st.HostFree = h.Drive, h.Total, h.Free
-			st.FreePct = float64(h.Free) / float64(h.Total) * 100
-		} else if ok {
+		if h, ok := hostDisk(); ok { // WSL: the Windows drive under the VHDX (snapmgr.DiskCap already bounds the numbers above by it)
 			st.HostDrive, st.HostTotal, st.HostFree = h.Drive, h.Total, h.Free
 		}
 	}
 	st.Path = s.snapRoot
+	if c, err := s.cfg(); err == nil {
+		dirs := []string{s.imagesRoot, s.dataRoot, c.Cache.Path}
+		if s.env["STOREFILE"] == "" && s.env["SNAPDEV"] == "" {
+			dirs = append(dirs, s.snapRoot) // on the root disk; a separate store has its own numbers
+		}
+		st.Used = dirAllocated(dirs...)
+	}
 	switch {
 	case s.env["STOREFILE"] != "":
 		st.Kind, st.Path = "store-file", s.env["STOREFILE"]
