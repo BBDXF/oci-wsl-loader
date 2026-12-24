@@ -42,8 +42,8 @@ func TestBuiltinSources(t *testing.T) {
 			t.Fatal("dockerhub listed by default")
 		}
 	}
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "ca,za" {
-		t.Fatalf("lxc servers %s (the CN mirrors serve zero-filled metadata since 2026-12 and were removed; USTC never had lxc-images)", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,ca,fra1,hernet,nyc3,nyist,sdu,sfo3,sgp1,syd1,za" {
+		t.Fatalf("lxc servers %s (ca/za official regionals; fra1…blr1 the official DO caching mirrors; nyist/sdu/hernet the verified CN mirrors — the old CN entries serve zero-filled metadata and were removed)", got)
 	}
 	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
@@ -64,7 +64,7 @@ func TestBuiltinSources(t *testing.T) {
 	if b, _ := c.SourceBases("lxc-images", ""); len(b) != 1 || b[0].Name != "official" {
 		t.Fatalf("default is official only: %+v", b)
 	}
-	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 3 {
+	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 12 { // official + the 11 servers
 		t.Fatalf("%+v", b)
 	}
 }
@@ -97,7 +97,7 @@ default_source: mint-corp
 		t.Fatal(err)
 	}
 	c := &r.Config
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "corp,za" {
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,corp,fra1,hernet,nyc3,nyist,sdu,sfo3,sgp1,syd1,za" {
 		t.Fatalf("ca disabled, corp added: %s", got)
 	}
 	b, _ := c.SourceBases("lxc-images", "")

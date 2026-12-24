@@ -27,6 +27,54 @@ sources:
       # The two official regional image servers, verified 2026-12: index.json byte-identical to the official one (313 products),
       # images.json 1,281,562 B, and the alpine:3.22:amd64:default rootfs.squashfs (3,506,176 B) downloaded in full with the
       # official catalog's sha256. Both serve streams/v1/ directly (no rewrite needed).
+      #
+      # The six official regional CACHING mirrors (DigitalOcean droplets; announced 2026-06-30 in
+      # discuss.linuxcontainers.org/t/new-regional-mirror-infrastructure-hosts/26902 — the successors of the decommissioned
+      # *.do.letsbuildthe.cloud servers below). images.linuxcontainers.org GeoIP-redirects /images/... to the closest one, so
+      # the official entry is already accelerated; listed explicitly for pinning. Verified 2026-12: streams/v1/ and
+      # meta/simplestreams/v1/ 302 back to the official server (index 9,613 B, catalog 1,279,280 B — byte-identical once the
+      # redirect is followed, which omloader does) while image files come from cache: the alpine rootfs (3,506,176 B) was
+      # downloaded in full with the official catalog's sha256 on all six, and HTTP Range works. Median speed of the 3.5 MB
+      # alpine file from one machine: fra1 0.42, nyc3 0.39, sgp1/sfo3 0.34, blr1 0.16, syd1 0.11 MB/s (official through its
+      # redirect: 0.24). They cache lxc only (a lxd-tree path 404s).
+      fra1:
+        title: Frankfurt (fra1mirror01.do.images.linuxcontainers.org)
+        url: https://fra1mirror01.do.images.linuxcontainers.org
+      sgp1:
+        title: Singapore (sgp1mirror01.do.images.linuxcontainers.org)
+        url: https://sgp1mirror01.do.images.linuxcontainers.org
+      nyc3:
+        title: New York (nyc3mirror01.do.images.linuxcontainers.org)
+        url: https://nyc3mirror01.do.images.linuxcontainers.org
+      sfo3:
+        title: San Francisco (sfo3mirror01.do.images.linuxcontainers.org)
+        url: https://sfo3mirror01.do.images.linuxcontainers.org
+      syd1:
+        title: Sydney (syd1mirror01.do.images.linuxcontainers.org)
+        url: https://syd1mirror01.do.images.linuxcontainers.org
+      blr1:
+        title: Bengaluru (blr1mirror01.do.images.linuxcontainers.org)
+        url: https://blr1mirror01.do.images.linuxcontainers.org
+      #
+      # Chinese university mirrors, verified 2026-12 (index + catalog + alpine rootfs sha256 + a real `omloader pull`):
+      #  - nyist: index.json and images.json byte-identical to official; median 6.4 MB/s (14.8 MB/s on a 66 MB file).
+      #  - sdu: its own generated index (9,355 B, same 313 products) pointing at a content-addressed catalog
+      #    streams/v1/images-<sha256>.json (380,093 B, latest version per product only; omloader follows the index's path,
+      #    so this works); median 5.0 MB/s (12.4 on 66 MB).
+      #  - hernet (河南省教育科研网, mirrors.ha.edu.cn): index + catalog byte-identical; median 3.7 MB/s (4.2 on 66 MB).
+      # For scale, the same 3.5 MB file: official 0.24, ca 0.68, za 0.34 MB/s.
+      nyist:
+        title: NYIST (Nanyang Institute of Technology)
+        url: https://mirrors.nyist.edu.cn/lxc-images
+        region: cn
+      sdu:
+        title: SDU (Shandong University)
+        url: https://mirrors.sdu.edu.cn/lxc-images
+        region: cn
+      hernet:
+        title: HERNET (Henan Education and Research Network)
+        url: https://mirrors.ha.edu.cn/lxc-images
+        region: cn
       # Rejected 2026-12:
       #  - tuna, nju, cernet (redirects to nju), bfsu, iscas: simplestreams metadata ZERO-FILLED — the index/catalog under
       #    streams/v1/ or meta/simplestreams/v1/ come back with the right content-length but every byte is NUL (survives
@@ -38,10 +86,25 @@ sources:
       #  - ustc, hit, hust, netease, pku, sjtug, sjtu, sustech, volces, huaweicloud (both domains), zju, xtom, rackspace, aliyun,
       #    bytedance: 404 or HTML soft-404. mirrors.cqu.edu.cn: connection refused. server1.bg and the fra1/sgp1/blr1/syd1/sfo3
       #    .letsbuildthe.cloud servers: NXDOMAIN (decommissioned — discuss.linuxcontainers.org/t/image-server-infrastructure/16647).
+      #  - sau (mirrors.sau.edu.cn): streams/v1/index.json a frozen 2019 snapshot (362 products, 22 in common with official);
+      #    its meta/simplestreams/v1/ index is current but the meta images.json is zero-filled (rsyncs from TUNA).
+      #  - Second sweep (all 36 mirrorz sites + relays): jlu, kernel.org, nwafu 404; dgut HTML soft-404; mirror6.lzu.edu.cn
+      #    connection refused; mirror.qdu.edu.cn / mirror.wlu.edu.cn no DNS; mirrors.zzu.edu.cn internal 10.66.5.128;
+      #    mirrors.cloud.aliyuncs.com VPC-internal 100.100.2.148. images.opsmaru.com (custom /spaces/<uuid>/ scheme, own
+      #    builds, TLS handshake broken from here) and image.arcboxcdn.com (custom schema_version 1, not simplestreams):
+      #    wrong scheme. The mirrorz legacy pack lists no lxc/lxd trees at all.
   # Canonical's own LXD image server (ubuntu, debian, ... same layout as linuxcontainers.org)
   # No public mirror found (2026-12): server1.bg + the fra1/sgp1/blr1/syd1/sfo3 letsbuildthe.cloud servers are NXDOMAIN; aliyun,
   # bfsu, bytedance, cernet, hit, hust, iscas, netease, nju, pku, rackspace, sjtug, sjtu, sustech, tencent, tuna, ustc, xjtu, xtom,
   # zju answer 404 and huaweicloud (both domains)/volces an HTML soft-404 for streams/v1/index.json and meta/simplestreams/v1/index.json.
+  # Hunted again 2026-12 (all 36 mirrorz sites incl. HERNET/NYIST/SDU, every CN tree, relays): still nothing. Unlike the lxc host,
+  # images.lxd.canonical.com does NOT GeoIP-redirect /images/... (served directly); the old LXD regional mirrors
+  # (fra1lxdmirror01.do.letsbuildthe.cloud & co., see discuss.linuxcontainers.org/t/26767) are decommissioned; the new
+  # do.images.linuxcontainers.org droplets are lxc-only caches; tuna/issues#2019 (mirror it on TUNA+BFSU) was never fulfilled.
+  # Relays assessed: lxdimages.spiritlhl.net (Cloudflare Worker, 503 usage exceeded — dead), images.opsmaru.com (broken TLS,
+  # custom /spaces/<uuid>/ scheme, own builds), image.arcboxcdn.com (custom schema_version 1), pkgproxy (zygoon.pl — a
+  # self-hosted caching proxy, no public instance found), oneclickvirt/lxd_images (GitHub-releases templates, not
+  # simplestreams). None serve a verified copy of the official tree.
   lxd-images:
     title: Canonical LXD image server (images.lxd.canonical.com)
     type: simplestreams
