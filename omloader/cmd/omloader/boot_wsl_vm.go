@@ -261,9 +261,15 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}
 	pass := vmPassword(b.res, ini)
 	spec := vmSpecWith(b.res.Image.VM, ini)
-	display := wslvm.DisplayVNC
+	display := wslvm.DisplayWindow // the default: a local window on the Windows desktop (WSLg), VNC/browser as well
 	if spec != nil && spec.Display != "" {
 		display = spec.Display
+	}
+	if display == wslvm.DisplayWindow && !b.dry {
+		if werr := wslvm.WindowSupport(qemu); werr != nil {
+			fmt.Fprintf(errw, "note: no local desktop window (%v); using the VNC / browser desktop instead\n", werr)
+			display = wslvm.DisplayVNC
+		}
 	}
 	cfg := wslvm.Config{Name: key, Index: b.index, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
 		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}
@@ -329,7 +335,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}
 	var web io.Closer
 	switch display {
-	case wslvm.DisplayVNC:
+	case wslvm.DisplayVNC, wslvm.DisplayWindow:
 		info.VNC = fmt.Sprintf("localhost:%d", p.VNC)
 		if startWebUI != nil {
 			if web, err = startWebUI(p.Web, p.WS, pass); err != nil {
@@ -345,6 +351,9 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	fmt.Fprint(out, cfg.Banner())
 
 	cmd := exec.Command(qemu, args...)
+	if display == wslvm.DisplayWindow {
+		cmd.Env = append(os.Environ(), wslvm.WindowEnv()...)
+	}
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return fail(err)

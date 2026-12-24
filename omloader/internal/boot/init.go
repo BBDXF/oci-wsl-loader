@@ -57,7 +57,7 @@ type InitState struct {
 	Keep     []string `json:"keep,omitempty"`
 	RTC      string   `json:"rtc"` // utc | localtime
 	Time     string   `json:"time,omitempty"`
-	// VM images: memory ("4G"), cpus ("auto" or a number) and display (vnc | spice | none) the confirmed wizard chose.
+	// VM images: memory ("4G"), cpus ("auto" or a number) and display (window | vnc | spice | none) the confirmed wizard chose.
 	VMMemory  string `json:"vm_memory,omitempty"`
 	VMCPUs    string `json:"vm_cpus,omitempty"`
 	VMDisplay string `json:"vm_display,omitempty"`
@@ -148,7 +148,7 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		rows = append(rows,
 			InitField{FVMMemory, or(vm.Memory, "2G"), src(vm.Memory != "")},
 			InitField{FVMCPUs, cpus, src(vm.CPUs > 0)},
-			InitField{FVMDisplay, or(vm.Display, "vnc"), src(vm.Display != "")},
+			InitField{FVMDisplay, or(vm.Display, "window"), src(vm.Display != "")},
 			InitField{FVMDisk, or(hints.VMDisk, config.DefaultVMRootSize), src(hints.VMDiskOwn)})
 	}
 	return rows
@@ -172,9 +172,9 @@ func ValidateVMInit(s InitState) error {
 		}
 	}
 	switch s.VMDisplay {
-	case "", "vnc", "spice", "none":
+	case "", "window", "vnc", "spice", "none":
 	default:
-		return fmt.Errorf("display %q: want vnc, spice or none", s.VMDisplay)
+		return fmt.Errorf("display %q: want window, vnc, spice or none", s.VMDisplay)
 	}
 	return nil
 }

@@ -233,7 +233,7 @@ func (r *Resolved) Validate() ErrorList {
 	}
 	if v := img.VM; v != nil {
 		if v.Display != "" {
-			enum("image.vm.display", v.Display, "vnc", "spice", "none")
+			enum("image.vm.display", v.Display, "window", "vnc", "spice", "none")
 		}
 		if v.Firmware != "" {
 			enum("image.vm.firmware", v.Firmware, "uefi")

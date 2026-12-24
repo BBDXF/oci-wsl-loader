@@ -366,7 +366,7 @@ else
   qm_mod_dirs+=(/usr/lib/qemu /usr/lib/x86_64-linux-gnu/qemu /usr/lib64/qemu)
   qm_mods_n=0
   for m in ui-spice-core.so chardev-spice.so audio-spice.so hw-display-qxl.so \
-           hw-display-virtio-vga.so hw-display-virtio-gpu.so hw-display-virtio-gpu-pci.so; do
+           hw-display-virtio-vga.so hw-display-virtio-gpu.so hw-display-virtio-gpu-pci.so ui-opengl.so ui-sdl.so; do
     for d in "${qm_mod_dirs[@]}"; do
       if [ -f "$d/$m" ]; then
         bundle_dep "$d/$m" # installs at the same host path + its library closure
@@ -375,6 +375,32 @@ else
       fi
     done
   done
+  # ui-sdl.so (the local window shown through WSLg) links SDL2_image only for its window icon: when the build host has no such
+  # library (Arch splits it out and it pulls in six image decoders), stage a tiny stand-in instead
+  for d in "${qm_mod_dirs[@]}"; do
+    if [ -f "$d/ui-sdl.so" ] && ldd "$d/ui-sdl.so" 2>/dev/null | grep -q 'libSDL2_image.* not found'; then
+      if command -v gcc >/dev/null 2>&1 || command -v cc >/dev/null 2>&1; then
+        mkdir -p "$STAGE/usr/lib"
+        "${CC:-cc}" -shared -fPIC -O2 -Wl,-soname,libSDL2_image-2.0.so.0 -o "$STAGE/usr/lib/libSDL2_image-2.0.so.0" "$ROOT/scripts/stubs/sdl2_image_stub.c" \
+          && echo "  staged the SDL2_image stand-in (window icon only)"
+      else
+        echo "WARNING: no C compiler for the SDL2_image stand-in: the SDL window display will not load in the distro"
+      fi
+      break
+    fi
+  done
+  # SDL dlopen()s its video backend: sdl2-compat (Arch) loads libSDL3, and SDL talks to WSLg's X server through libX11 + the
+  # Xext/Xcursor/Xfixes/Xi/Xrandr helpers; libepoxy (via ui-opengl) aborts at start-up when libEGL.so.1 cannot be opened, so libglvnd's
+  # libEGL goes in as well (it has no GPU driver here and simply reports no display). None is in ldd's closure, so stage them by name (missing ones are skipped).
+  if [ -f "$STAGE/usr/lib/qemu/ui-sdl.so" ] || find "$STAGE" -name ui-sdl.so -print -quit 2>/dev/null | grep -q .; then
+    qm_sdl_n=0
+    for l in libSDL3.so.0 libX11.so.6 libXext.so.6 libXcursor.so.1 libXfixes.so.3 libXi.so.6 libXrandr.so.2 libXrender.so.1 libEGL.so.1 libGLdispatch.so.0; do
+      for d in "${qm_mod_dirs[@]%/qemu}" /usr/lib /usr/lib/x86_64-linux-gnu /lib/x86_64-linux-gnu /usr/lib64; do
+        if [ -e "$d/$l" ]; then bundle_dep "$d/$l"; qm_sdl_n=$((qm_sdl_n+1)); break; fi
+      done
+    done
+    echo "  staged $qm_sdl_n SDL backend libraries (SDL3 / X11 helpers)"
+  fi
   [ "$qm_mods_n" -gt 0 ] || echo "  note: no display/audio QEMU modules found (fine for -display none / std-vga boots)"
 
   # restore the ambient LD_LIBRARY_PATH

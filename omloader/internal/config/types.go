@@ -253,7 +253,7 @@ type Image struct {
 type VMSpec struct {
 	Memory   string `yaml:"memory" json:"memory"`     // "4G", "2048M"; "" = 2G
 	CPUs     int    `yaml:"cpus" json:"cpus"`         // 0 = min(4, host cpus)
-	Display  string `yaml:"display" json:"display"`   // vnc (default: VNC + a browser page) | spice | none
+	Display  string `yaml:"display" json:"display"`   // window (default: a local window through WSLg, plus VNC + a browser page) | vnc | spice | none
 	Firmware string `yaml:"firmware" json:"firmware"` // uefi (default)
 }
 type Kernel struct {

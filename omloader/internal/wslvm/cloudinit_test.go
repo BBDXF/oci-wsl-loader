@@ -70,3 +70,16 @@ func TestUserDataBashShell(t *testing.T) {
 		t.Fatalf("the default-shell account must get bash, the one with its own shell must not:\n%s", ud)
 	}
 }
+
+func TestArgsWindowDisplay(t *testing.T) {
+	a, err := (Config{Name: "x", Disk: "/d", Vars: "/v", Display: DisplayWindow, VNCPasswordFile: "/p"}).Args()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := " " + strings.Join(a, " ") + " "
+	for _, w := range []string{" -display sdl,gl=off,window-close=on ", " -device VGA,vgamem_mb=32 ", ",websocket=on,password-secret=vncpw "} {
+		if !strings.Contains(j, w) {
+			t.Errorf("args lack %q:\n%s", w, j)
+		}
+	}
+}

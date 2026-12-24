@@ -161,7 +161,7 @@ func TestInitVMRows(t *testing.T) {
 	if c := get(FVMCPUs); c.Value != "6" || c.Source != SrcImage {
 		t.Fatalf("cpus: %+v", c)
 	}
-	if d := get(FVMDisplay); d.Value != "vnc" || d.Source != SrcDefault {
+	if d := get(FVMDisplay); d.Value != "window" || d.Source != SrcDefault {
 		t.Fatalf("display: %+v", d)
 	}
 	edited := append([]InitField{}, rows...)
@@ -171,7 +171,7 @@ func TestInitVMRows(t *testing.T) {
 		}
 	}
 	st := MergeInit(rows, edited, "utc")
-	if st.VMMemory != "8G" || st.VMCPUs != "6" || st.VMDisplay != "vnc" {
+	if st.VMMemory != "8G" || st.VMCPUs != "6" || st.VMDisplay != "window" {
 		t.Fatalf("state: %+v", st)
 	}
 	a := st

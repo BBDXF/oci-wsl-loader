@@ -7,6 +7,8 @@ package wslvm
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -17,9 +19,10 @@ const FwDir = "/usr/share/omloader/qemu"
 
 // Display modes.
 const (
-	DisplayVNC   = "vnc"
-	DisplaySpice = "spice"
-	DisplayNone  = "none"
+	DisplayVNC    = "vnc"
+	DisplayWindow = "window" // a local QEMU (SDL) window shown through WSLg; the VNC/browser desktop stays available as well
+	DisplaySpice  = "spice"
+	DisplayNone   = "none"
 )
 
 // Ports are the host (WSL localhost) ports of one instance. WSL forwards listeners on
@@ -129,6 +132,9 @@ func (c Config) Args() ([]string, error) {
 	case "", DisplayVNC:
 		a = append(a, "-display", "none", "-device", "VGA,vgamem_mb=32",
 			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on%s", p.VNC-5900, pw))
+	case DisplayWindow:
+		a = append(a, "-display", "sdl,gl=off,window-close=on", "-device", "VGA,vgamem_mb=32",
+			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on%s", p.VNC-5900, pw))
 	case DisplaySpice:
 		a = append(a, "-display", "none", "-device", "qxl-vga,vgamem_mb=32",
 			"-spice", spiceArg(p.Spice, pw != ""),
@@ -151,6 +157,9 @@ func (c Config) Banner() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "omloader: VM %s (instance #%d) starting under QEMU/KVM — %d MiB, %d CPU(s)\n", c.Name, c.Index, orInt(c.MemMiB, DefaultMemMiB), orInt(c.CPUs, 1))
 	switch c.Display {
+	case DisplayWindow:
+		fmt.Fprintf(&b, "  desktop window          : opens on your Windows desktop (WSLg); Ctrl+Alt+G releases the mouse\n")
+		fmt.Fprintf(&b, "  or in your browser      : http://localhost:%d/   (VNC client: localhost:%d)\n", p.Web, p.VNC)
 	case "", DisplayVNC:
 		fmt.Fprintf(&b, "  desktop in your browser : http://localhost:%d/\n", p.Web)
 		fmt.Fprintf(&b, "  VNC client              : localhost:%d\n", p.VNC)
@@ -177,4 +186,28 @@ func spiceArg(port int, password bool) string {
 		return fmt.Sprintf("addr=127.0.0.1,port=%d,password-secret=vncpw", port)
 	}
 	return fmt.Sprintf("addr=127.0.0.1,port=%d,disable-ticketing=on", port)
+}
+
+// WindowEnv is the environment that lets QEMU's SDL window reach the Windows desktop through WSLg.
+func WindowEnv() []string {
+	// SDL is pinned to X11 (WSLg serves it too) with the software renderer: no Wayland client libraries and no GPU are shipped
+	return []string{"DISPLAY=:0", "SDL_VIDEODRIVER=x11", "SDL_RENDER_DRIVER=software", "XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir", "PULSE_SERVER=unix:/mnt/wslg/PulseServer"}
+}
+
+// WindowSupport reports why the SDL window cannot be used ("" nil error = it can): WSLg must be present and this QEMU must have
+// the SDL display module. qemu is the qemu-system-x86_64 path.
+func WindowSupport(qemu string) error {
+	if _, err := os.Stat("/mnt/wslg/runtime-dir"); err != nil {
+		return fmt.Errorf("WSLg is not available in this distro (no /mnt/wslg); update WSL (wsl --update) or enable WSLg")
+	}
+	_, x := os.Stat("/tmp/.X11-unix/X0")
+	_, w := os.Stat("/mnt/wslg/runtime-dir/wayland-0")
+	if x != nil && w != nil {
+		return fmt.Errorf("WSLg has no display socket (/tmp/.X11-unix/X0, /mnt/wslg/runtime-dir/wayland-0)")
+	}
+	out, err := exec.Command(qemu, "-display", "help").CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "sdl") {
+		return fmt.Errorf("this QEMU build has no SDL display module")
+	}
+	return nil
 }

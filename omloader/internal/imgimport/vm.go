@@ -350,5 +350,5 @@ func importDiskQcow2(o Options, tmp string) (map[string]any, error) {
 		return nil, convertError(err, out, base)
 	}
 	return map[string]any{"name": o.Name, "type": "lxd-vm", "format": "qcow2", "base": "base.qcow2",
-		"snapshots": map[string]any{"mode": "qcow2-chain"}, "vm": map[string]any{"display": "vnc"}}, nil
+		"snapshots": map[string]any{"mode": "qcow2-chain"}}, nil
 }
