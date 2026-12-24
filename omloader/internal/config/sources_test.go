@@ -48,7 +48,7 @@ func TestBuiltinSources(t *testing.T) {
 	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
 	}
-	if got := strings.Join(c.ServerNames("cloud-images"), ","); got != "aliyun,bfsu,cernet,hit,huaweicloud,hust,iscas,netease,nju,pku,rackspace,sjtu,sustech,tencent,tuna,ustc,volces,xjtu,xtom" {
+	if got := strings.Join(c.ServerNames("cloud-images"), ","); got != "aliyun,bfsu,cernet,fau,hernet,hit,huaweicloud,hust,init7,iscas,jlu,kernel,leaseweb,lzu,netease,nju,nwafu,nyist,pku,rackspace,rwth,sdu,sjtu,sjtug,sustech,tencent,tuna,ustc,volces,xjtu,xtom" {
 		t.Fatal(got)
 	}
 	if b, err := c.SourceBases("cloud-images", "tuna"); err != nil || len(b) != 2 || b[0].Name != "tuna" || b[1].Name != "official" ||
