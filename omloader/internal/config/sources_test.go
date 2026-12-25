@@ -42,10 +42,10 @@ func TestBuiltinSources(t *testing.T) {
 			t.Fatal("dockerhub listed by default")
 		}
 	}
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,ca,fra1,hernet,nyc3,nyist,sdu,sfo3,sgp1,syd1,za" {
-		t.Fatalf("lxc servers %s (ca/za official regionals; fra1…blr1 the official DO caching mirrors; nyist/sdu/hernet the verified CN mirrors — the old CN entries serve zero-filled metadata and were removed)", got)
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,ca,cernet,fra1,hernet,nju,nyc3,nyist,sdu,sfo3,sgp1,syd1,tuna,za" {
+		t.Fatalf("lxc servers %s (tuna/nju/cernet kept; ca/za official regionals; fra1…blr1 the official DO caching mirrors; nyist/sdu/hernet CN mirrors)", got)
 	}
-	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,huaweicloud,iscas,nju,tuna,ustc" {
+	if got := strings.Join(c.ServerNames("ubuntu-daily"), ","); got != "bfsu,cernet,huaweicloud,iscas,nju,tuna,ustc" {
 		t.Fatal(got)
 	}
 	if got := strings.Join(c.ServerNames("cloud-images"), ","); got != "aliyun,bfsu,cernet,fau,hernet,hit,huaweicloud,hust,init7,iscas,jlu,kernel,leaseweb,lzu,netease,nju,nwafu,nyist,pku,rackspace,rwth,sdu,sjtu,sjtug,sustech,tencent,tuna,ustc,volces,xjtu,xtom" {
@@ -64,7 +64,7 @@ func TestBuiltinSources(t *testing.T) {
 	if b, _ := c.SourceBases("lxc-images", ""); len(b) != 1 || b[0].Name != "official" {
 		t.Fatalf("default is official only: %+v", b)
 	}
-	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 12 { // official + the 11 servers
+	if b, _ := c.SourceBases("lxc-images", "auto"); len(b) != 15 { // official + the 14 servers
 		t.Fatalf("%+v", b)
 	}
 }
@@ -97,7 +97,7 @@ default_source: mint-corp
 		t.Fatal(err)
 	}
 	c := &r.Config
-	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,corp,fra1,hernet,nyc3,nyist,sdu,sfo3,sgp1,syd1,za" {
+	if got := strings.Join(c.ServerNames("lxc-images"), ","); got != "blr1,cernet,corp,fra1,hernet,nju,nyc3,nyist,sdu,sfo3,sgp1,syd1,tuna,za" {
 		t.Fatalf("ca disabled, corp added: %s", got)
 	}
 	b, _ := c.SourceBases("lxc-images", "")

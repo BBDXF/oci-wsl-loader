@@ -18,6 +18,27 @@ sources:
     mirror: official
     mirrors: []            # extra plain URLs, tried after the official server (legacy; prefer `servers`)
     servers:
+      tuna:
+        title: Tsinghua TUNA
+        url: https://mirrors.tuna.tsinghua.edu.cn/lxc-images
+        region: cn
+        # TUNA/NJU keep the simplestreams metadata in meta/simplestreams/v1/ (streams/v1 is a redirect on TUNA, a 404 on NJU);
+        # the image files are under images/..., exactly as in the catalog.
+        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
+      nju:
+        title: Nanjing University
+        url: https://mirror.nju.edu.cn/lxc-images
+        region: cn
+        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
+      cernet:
+        title: CERNET unified entry (redirects to the nearest university mirror that has lxc-images; BFSU is an alias of TUNA)
+        url: https://mirrors.cernet.edu.cn/lxc-images
+        region: cn
+        rewrite: [{from: "streams/v1/", to: "meta/simplestreams/v1/"}]
+      # tuna/nju/cernet are kept although one verification run (2026-12, from a single network behind a TLS-intercepting proxy)
+      # got their metadata back ZERO-FILLED (right content-length, every byte NUL; and the tuna/nju image trees looked stale). That
+      # may be specific to that network; they work for other users, and a mirror whose index does not parse is skipped with a
+      # warning and the official server is used instead, so listing them costs nothing.
       ca:
         title: Canada (ca.images.linuxcontainers.org)
         url: https://ca.images.linuxcontainers.org
@@ -75,12 +96,10 @@ sources:
         title: HERNET (Henan Education and Research Network)
         url: https://mirrors.ha.edu.cn/lxc-images
         region: cn
-      # Rejected 2026-12:
-      #  - tuna, nju, cernet (redirects to nju), bfsu, iscas: simplestreams metadata ZERO-FILLED — the index/catalog under
-      #    streams/v1/ or meta/simplestreams/v1/ come back with the right content-length but every byte is NUL (survives
-      #    cache-busting, Range, HTTP/1.1 and wget), so nothing parses; the tuna/nju image trees are stale too (the current
-      #    alpine build 404s). These were the old built-in tuna/nju/cernet entries, removed as broken now. (iscas carries
-      #    current image files but the same zeroed metadata.)
+      # Not listed 2026-12:
+      #  - bfsu, iscas: the simplestreams metadata came back ZERO-FILLED (right content-length, every byte NUL, also with
+      #    cache-busting/Range/HTTP/1.1/wget) from the verification network; tuna/nju/cernet behaved the same there and are kept
+      #    above anyway (see the note). iscas carries current image files but the same zeroed metadata there.
       #  - tencent (mirrors.cloud.tencent.com/lxc-images): streams/v1 200 but a frozen 2019-09…2020-03 snapshot (362 products,
       #    zero path overlap with the official catalog; newest alpine = edge/20200312, which the official server 404s).
       #  - ustc, hit, hust, netease, pku, sjtug, sjtu, sustech, volces, huaweicloud (both domains), zju, xtom, rackspace, aliyun,
@@ -172,9 +191,14 @@ sources:
       # additionally had the noble 20261215 amd64 squashfs (265,338,880 B) downloaded in full with the official catalog's
       # sha256 (index 20,258 B, images.json 923,967 B). huaweicloud: mirrors.huaweicloud.com and repo.huaweicloud.com are one
       # backend (same ETag/Last-Modified, identical bytes), so only one entry is listed.
-      # Removed: cernet — its daily/ tree redirects to ftp.sjtu.edu.cn, which carries no daily/ (stable 404).
+      # cernet: its daily/ tree redirected to ftp.sjtu.edu.cn, which has no daily/ (404) on the verification network; kept anyway
+      # (it follows the nearest university mirror, which may differ elsewhere) — an unusable mirror falls back to the official server.
       # Rejected: zju — the daily images.json came corrupt twice (truncated at 817,870 B; bad JSON at char 389,135) and clean
       # on the third try, but the noble squashfs download stopped at 6,078,168 B of 265,338,880 B (HTTP 200, ~10 KB/s).
+      cernet:
+        title: CERNET unified entry (redirects to the nearest university mirror)
+        url: https://mirrors.cernet.edu.cn/ubuntu-cloud-images/daily
+        region: cn
   # Official WSL distribution rootfs archives (Ubuntu, Debian, Kali, Arch, Fedora, openSUSE, AlmaLinux, ...): Microsoft's catalog
   # microsoft/WSL distributions/DistributionInfo.json (the list behind `wsl --list --online`). Each entry is a ".wsl" rootfs tar
   # (gzip/xz) with its sha256, hosted by the distributor; pulling one imports it as a read-only base image named wsl-<name>.
