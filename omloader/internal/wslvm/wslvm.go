@@ -2,7 +2,8 @@
 // (nested KVM, headless): UEFI firmware, a virtio disk backed by the instance's qcow2
 // layer chain, QEMU user-mode networking with a few port forwards, and the desktop
 // exposed through QEMU's own VNC server (with a websocket, so a browser can show it) or
-// SPICE. The serial console stays on the terminal that started the VM.
+// SPICE (the default, native window and clipboard on Windows via virt-viewer).
+// The serial console stays on the terminal that started the VM unless SPICE is used.
 package wslvm
 
 import (
@@ -20,8 +21,8 @@ const FwDir = "/usr/share/omloader/qemu"
 // Display modes.
 const (
 	DisplayVNC    = "vnc"
-	DisplayWindow = "window" // a local QEMU (SDL) window shown through WSLg; the VNC/browser desktop stays available as well
-	DisplaySpice  = "spice"
+	DisplayWindow = "window" // legacy: QEMU SDL through WSLg (title/drag/mouse/clipboard limitations)
+	DisplaySpice  = "spice"  // default: native Windows window and clipboard via virt-viewer
 	DisplayNone   = "none"
 )
 
@@ -122,6 +123,13 @@ func (c Config) Args() ([]string, error) {
 		"-nodefaults", "-no-user-config",
 		"-serial", "mon:stdio",
 	}
+	if c.Display == DisplaySpice {
+		// SPICE has no terminal console: the desktop (and the clipboard) are on the
+		// client, so nothing owns stdio here. Keeping mon:stdio would tie the VM to the
+		// launching terminal (and break running it in the background); drop it so the
+		// VM survives independently.
+		a[len(a)-2], a[len(a)-1] = "-serial", "none"
+	}
 	if c.SeedDir != "" {
 		a = append(a, "-blockdev", "driver=vvfat,node-name=cidata,dir="+strings.ReplaceAll(c.SeedDir, ",", ",,")+",label=CIDATA,fat-type=16,read-only=on",
 			"-device", "scsi-hd,bus=scsi0.0,drive=cidata")
@@ -177,7 +185,9 @@ func (c Config) Banner() string {
 		fmt.Fprintf(&b, "  desktop password        : %s   (the default account password; change it in the first-boot form)\n", c.VNCPassword)
 	}
 	fmt.Fprintf(&b, "  forwarded to the guest  : localhost:%d -> :22 (ssh)   localhost:%d -> :3389 (rdp, if the guest runs xrdp)\n", p.SSH, p.RDP)
-	fmt.Fprintf(&b, "  serial console          : this terminal (Ctrl-A X powers the VM off; Ctrl-A C switches to the QEMU monitor)\n")
+	if c.Display != DisplaySpice {
+		fmt.Fprintf(&b, "  serial console          : this terminal (Ctrl-A X powers the VM off; Ctrl-A C switches to the QEMU monitor)\n")
+	}
 	return b.String()
 }
 

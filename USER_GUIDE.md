@@ -216,13 +216,13 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 
 Pull 界面的目录里 `kind=vm` 的条目是 LXD 虚拟机镜像（有的带完整桌面）。拉取后得到 `lxd-vm` 类型镜像，用 QEMU/KVM 在 WSL 里跑（嵌套虚拟化，需 `%USERPROFILE%\.wslconfig` 里 `[wsl2] nestedVirtualization=true`，改完 `wsl --shutdown`）。
 
-- **启动**：Images 列表里选 VM 镜像的实例（或 base 行 Enter 新建实例），和容器一样。串口控制台留在当前终端，`Ctrl-A X` 关机。
-- **首次启动向导**：VM 镜像第一次启动前和容器一样弹出向导（主机名、时区、语言、键盘、用户名、密码，以及 VM 专有的 **memory**（默认 2G）、**cpus**（auto = min(4, 主机核数) 或数字）、**display**（**window** 默认 / vnc / spice / none；window = 在 Windows 桌面上弹出 QEMU 窗口，通过 WSLg 显示，同时仍开 VNC 和浏览器页面；WSLg 不可用或 QEMU 没有 SDL 模块时自动回退到 vnc 并提示；窗口按 `Ctrl+Alt+G` 释放鼠标；没有 GPU，仍是软件渲染）、**disk**（虚拟根磁盘大小，默认 20G，`keep` = 镜像自带大小），都有默认值，直接回车即可；image.yaml 的 `vm:` 块会作为这几项的预填值）。这些设置通过 cloud-init 的 NoCloud 数据源交给 guest：配置写成一块标签为 `CIDATA` 的小 FAT 盘（QEMU 用目录直接生成），连同 DHCP 网络配置一起挂给 guest，cloud-init 在网络起来之前就能读到；这样没有自带网络配置的镜像（如 LXD 的 Ubuntu 镜像）也能应用主机名和账户。**只对带 cloud-init 的镜像有效**（Ubuntu/Debian/Fedora 等的 cloud 变体）；不带 cloud-init 的镜像（如 Alpine default）会忽略这些设置。并行实例的主机名自动加 `-<实例后缀>`（数字或自定义名）；根密码和 `guest_defaults.users` 里其他账户也一并创建。
+- **启动**：Images 列表里选 VM 镜像的实例（或 base 行 Enter 新建实例），和容器一样。默认 SPICE 模式下 VM 独立运行，用 Windows 的 `virt-viewer` 连接；选 `window` / `vnc` 时串口控制台留在当前终端，`Ctrl-A X` 关机。
+- **首次启动向导**：VM 镜像第一次启动前和容器一样弹出向导（主机名、时区、语言、键盘、用户名、密码，以及 VM 专有的 **memory**（默认 2G）、**cpus**（auto = min(4, 主机核数) 或数字）、**display**（**spice** 默认 / window / vnc / none；spice = Windows `virt-viewer` 连 `spice://localhost:5930`，原生窗口标题、拖动/最大化/关闭、鼠标同步和剪贴板共享，guest 需装 `spice-vdagent` 和桌面；window = 通过 WSLg 显示 QEMU SDL 窗口，标题/拖动/鼠标/剪贴板受 WSLg 限制，仅作兼容保留；vnc = 浏览器 noVNC + VNC；none = 无显示）、**disk**（虚拟根磁盘大小，默认 20G，`keep` = 镜像自带大小），都有默认值，直接回车即可；image.yaml 的 `vm:` 块会作为这几项的预填值）。这些设置通过 cloud-init 的 NoCloud 数据源交给 guest：配置写成一块标签为 `CIDATA` 的小 FAT 盘（QEMU 用目录直接生成），连同 DHCP 网络配置一起挂给 guest，cloud-init 在网络起来之前就能读到；这样没有自带网络配置的镜像（如 LXD 的 Ubuntu 镜像）也能应用主机名和账户。**只对带 cloud-init 的镜像有效**（Ubuntu/Debian/Fedora 等的 cloud 变体）；不带 cloud-init 的镜像（如 Alpine default）会忽略这些设置。并行实例的主机名自动加 `-<实例后缀>`（数字或自定义名）；根密码和 `guest_defaults.users` 里其他账户也一并创建。
 - **桌面密码**：VNC / noVNC / SPICE 统一使用向导里的账户密码（默认 `Oci123`，来自 `guest_defaults`），未设置密码则无密码。noVNC 页面自动带上密码，直接打开即可；VNC 客户端需要输入。该密码是公开默认值，不要用于敏感环境，请在向导里改掉。
-- **桌面**：启动时打印地址。**浏览器打开 `http://localhost:6080/`**（并行实例依次 +1）即可，无需装客户端；也可用任意 VNC 客户端连 `localhost:5900`；guest 里装 xrdp 后用 `mstsc` 连 `localhost:13389`；ssh 在 `localhost:2222`。选中运行中的 VM 实例行，底部会显示这些地址。
+- **桌面**：启动时打印地址。默认用 Windows 的 `virt-viewer`（`C:\Program Files\VirtViewer v11.0-256\bin\remote-viewer.exe`）连 `spice://localhost:5930`（并行实例依次 +1；命名实例端口见 banner），密码为向导密码（默认 `Oci123`）。guest 内需装桌面（如 `xfce4`）和 `spice-vdagent`/`spice-vdagentd` 才能使用剪贴板与桌面鼠标。备用：**浏览器打开 `http://localhost:6080/`**（内置 noVNC）或任意 VNC 客户端连 `localhost:5900`；guest 里装 xrdp 后用 `mstsc` 连 `localhost:13389`；ssh 在 `localhost:2222`。选中运行中的 VM 实例行，底部会显示这些地址。
 - **快照**：和其他镜像一样的快照树（`o` 打开）；VM 的快照是 qcow2 backing 链，创建/回滚/删除叶子都支持。带子节点的快照暂不支持合并删除。
 - **磁盘**：qcow2 是稀疏文件，只占实际用到的空间；第一层比基础盘大时，guest 首次启动会自己把根分区和文件系统扩到该大小（LXD 镜像自带 growpart，已实测 4G→20G）。大小只在实例第一次建盘（或回滚到 base）时生效，之后不能在向导里再改。
-- **配置**：image.yaml 的 `vm:` 块可设 `memory`（默认 2G）、`cpus`（默认 min(4, 主机核数)）、`display`（`vnc` 默认 / `spice` / `none`）。
+- **配置**：image.yaml 的 `vm:` 块可设 `memory`（默认 2G）、`cpus`（默认 min(4, 主机核数)）、`display`（`spice` 默认 / `window` / `vnc` / `none`）；`--accept-defaults` 会尊重这里的显式设置。
 - **限制**：无 GPU 加速（软件渲染）；LXD 镜像自带的 incus-agent 在这里不运行，启动日志里会有一两行 agent 报错，无影响。Alpine 的 cloud 变体应用向导时键盘模块会报错、主机名要重启后才生效（Alpine 的 hostname 服务早于 cloud-init），账户和时区正常。
 
 ## 导入本地 rootfs

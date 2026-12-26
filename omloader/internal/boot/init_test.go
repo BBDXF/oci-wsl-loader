@@ -103,8 +103,8 @@ func TestInitLifecycleAndEligibility(t *testing.T) {
 	} else if _, ok := err.(ErrNotInitialised); !ok {
 		t.Fatalf("err %v", err)
 	}
-	st, skip, err := ResolveInit(c, ImageHints{}, "img", dir, true, false)
-	if err != nil || skip || st.Hostname != "img" {
+	st, skip, err := ResolveInit(c, ImageHints{IsVM: true, VM: &config.VMSpec{Display: "spice"}}, "img", dir, true, false)
+	if err != nil || skip || st.Hostname != "img" || st.VMDisplay != "spice" || !st.keep(FVMDisplay) {
 		t.Fatalf("accept: %+v %v %v", st, skip, err)
 	}
 	if !InitReady("confirm", dir) {
@@ -145,7 +145,7 @@ func TestInitVMRows(t *testing.T) {
 			t.Fatal("a container has no machine rows")
 		}
 	}
-	rows = InitPrefill(c, ImageHints{IsVM: true, VM: &config.VMSpec{Memory: "4G", CPUs: 6}}, "img")
+	rows = InitPrefill(c, ImageHints{IsVM: true, VM: &config.VMSpec{Memory: "4G", CPUs: 6, Display: "spice"}}, "img")
 	get := func(k string) InitField {
 		for _, r := range rows {
 			if r.Key == k {
@@ -161,7 +161,7 @@ func TestInitVMRows(t *testing.T) {
 	if c := get(FVMCPUs); c.Value != "6" || c.Source != SrcImage {
 		t.Fatalf("cpus: %+v", c)
 	}
-	if d := get(FVMDisplay); d.Value != "window" || d.Source != SrcDefault {
+	if d := get(FVMDisplay); d.Value != "spice" || d.Source != SrcImage {
 		t.Fatalf("display: %+v", d)
 	}
 	edited := append([]InitField{}, rows...)
@@ -171,7 +171,7 @@ func TestInitVMRows(t *testing.T) {
 		}
 	}
 	st := MergeInit(rows, edited, "utc")
-	if st.VMMemory != "8G" || st.VMCPUs != "6" || st.VMDisplay != "window" {
+	if st.VMMemory != "8G" || st.VMCPUs != "6" || st.VMDisplay != "spice" {
 		t.Fatalf("state: %+v", st)
 	}
 	a := st

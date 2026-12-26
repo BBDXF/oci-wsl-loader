@@ -23,8 +23,8 @@ import (
 // VM images on WSL run under QEMU/KVM (nested virtualization) instead of systemd-nspawn.
 // They use the same snapshot tree as every other image, stored as qcow2 backing chains
 // (snapshots.mode qcow2-chain: the stock WSL2 kernel has no device-mapper snapshot target).
-// The desktop is QEMU's own VNC server (+ websocket and the embedded noVNC page); the serial
-// console stays on the terminal that started the VM.
+// The desktop is QEMU's SPICE server (Windows virt-viewer); VNC, the embedded noVNC page
+// and a serial console are available as fallbacks/alternatives.
 
 // wslVMSupported reports whether this distro can run VM images (QEMU and qemu-img installed).
 func wslVMSupported() bool {
@@ -96,6 +96,21 @@ func vmDiskBytes(res *config.Resolved, ini *boot.InitState) int64 {
 	return n
 }
 
+// vmKeep reports whether the first-boot wizard kept an image-provided value
+// (the row was shown but the user left it on the image's own setting). The
+// image's explicit vm: block then wins over an --accept-defaults value.
+func vmKeep(ini *boot.InitState, k string) bool {
+	if ini == nil {
+		return false
+	}
+	for _, x := range ini.Keep {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
 // vmSpecWith overlays the machine rows the first-boot wizard confirmed (memory, cpus, display) on the image's vm: block.
 func vmSpecWith(spec *config.VMSpec, ini *boot.InitState) *config.VMSpec {
 	if ini == nil || (ini.VMMemory == "" && ini.VMCPUs == "" && ini.VMDisplay == "") {
@@ -113,7 +128,7 @@ func vmSpecWith(spec *config.VMSpec, ini *boot.InitState) *config.VMSpec {
 	} else if n, err := strconv.Atoi(ini.VMCPUs); err == nil && n > 0 {
 		out.CPUs = n
 	}
-	if ini.VMDisplay != "" {
+	if ini.VMDisplay != "" && !vmKeep(ini, boot.FVMDisplay) {
 		out.Display = ini.VMDisplay
 	}
 	return &out
@@ -278,15 +293,11 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}
 	pass := vmPassword(b.res, ini)
 	spec := vmSpecWith(b.res.Image.VM, ini)
-	display := wslvm.DisplayWindow // the default: a local window on the Windows desktop (WSLg), VNC/browser as well
+	// SPICE (Windows virt-viewer) is the default: under WSLg the SDL window cannot
+	// give a native titlebar, drag/maximize/close, synchronized mouse or clipboard.
+	display := wslvm.DisplaySpice
 	if spec != nil && spec.Display != "" {
 		display = spec.Display
-	}
-	if display == wslvm.DisplayWindow && !b.dry {
-		if werr := wslvm.WindowSupport(qemu); werr != nil {
-			fmt.Fprintf(errw, "note: no local desktop window (%v); using the VNC / browser desktop instead\n", werr)
-			display = wslvm.DisplayVNC
-		}
 	}
 	cfg := wslvm.Config{Name: key, Index: vmPortIndex(b.suffix), Suffix: b.suffix, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
 		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}

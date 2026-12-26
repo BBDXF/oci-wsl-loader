@@ -48,17 +48,63 @@ func metaKey(key string) string {
 	return hex.EncodeToString(h[:16])
 }
 
-// PutMeta stores small documents (simplestreams index/catalog) keyed by URL-ish string.
-func (c *Cache) PutMeta(key string, data []byte) error {
-	p := filepath.Join(c.Dir, "meta", metaKey(key))
+// MetaFailTTL is how long a recorded document failure is honoured: a dead host
+// is not raced again on every catalog load.
+const MetaFailTTL = 30 * time.Minute
+
+func metaFailPath(dir, key string) string {
+	return filepath.Join(dir, "meta", metaKey(key)+".fail")
+}
+
+// PutMetaFail records that fetching a document failed everywhere. A later
+// success clears the marker (ClearMetaFail); the marker expires on its own.
+func (c *Cache) PutMetaFail(key string) error {
+	p := metaFailPath(c.Dir, key)
 	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 		return err
 	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	return os.WriteFile(p, nil, 0o644)
+}
+
+// MetaFailed reports whether the document failed everywhere within MetaFailTTL.
+func (c *Cache) MetaFailed(key string) bool {
+	st, err := os.Stat(metaFailPath(c.Dir, key))
+	return err == nil && time.Since(st.ModTime()) < MetaFailTTL
+}
+
+// ClearMetaFail removes the failure marker of a document.
+func (c *Cache) ClearMetaFail(key string) {
+	os.Remove(metaFailPath(c.Dir, key))
+}
+
+// PutMeta stores small documents (simplestreams index/catalog) keyed by URL-ish string.
+// Concurrent writers (raced candidates, parallel resolvers) may store the same
+// key: the temp file is unique per writer, the rename is atomic.
+func (c *Cache) PutMeta(key string, data []byte) error {
+	p := filepath.Join(c.Dir, "meta", metaKey(key))
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	return os.Rename(tmp, p)
+	tmp, err := os.CreateTemp(dir, filepath.Base(p)+".tmp*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return os.Rename(name, p)
 }
 
 // GetMeta returns the stored document and its age.

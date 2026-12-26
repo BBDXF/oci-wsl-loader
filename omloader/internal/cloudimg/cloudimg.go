@@ -10,9 +10,13 @@ package cloudimg
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 )
 
 // Getter returns the body of an http(s) document. The caller caches it.
@@ -56,19 +60,50 @@ func Resolvers() []Resolver {
 	}
 }
 
-// Catalog runs every resolver and returns the images sorted by distro
-// (alphabetically) and then newest release first. A failing resolver does not
-// hide the others: its error lands in errs[distro]. Images without a usable
-// SHA256 or SHA512 are dropped.
+// ResolverBudget bounds how long a single resolver may take: a distributor
+// whose host is unreachable (VPN off, CDN hiccup) then costs only itself — its
+// error lands in errs and the other distributions are unaffected, instead of
+// every resolver waiting for the dead one in sequence. <= 0 disables it.
+var ResolverBudget = 20 * time.Second
+
+// Catalog runs every resolver CONCURRENTLY, each with its own ResolverBudget,
+// and returns the images sorted by distro (alphabetically) and then newest
+// release first. A failing or timing-out resolver does not hide the others:
+// its error lands in errs[distro]. Images without a usable SHA256 or SHA512
+// are dropped.
 func Catalog(ctx context.Context, get Getter) (images []Image, errs map[string]error) {
+	rs := Resolvers()
+	type result struct {
+		imgs []Image
+		err  error
+	}
+	results := make([]result, len(rs))
+	var wg sync.WaitGroup
+	for i, r := range rs {
+		wg.Add(1)
+		go func(i int, r Resolver) {
+			defer wg.Done()
+			rctx := ctx
+			if ResolverBudget > 0 {
+				var cancel context.CancelFunc
+				rctx, cancel = context.WithTimeout(ctx, ResolverBudget)
+				defer cancel()
+			}
+			imgs, err := r.List(rctx, get)
+			if err != nil && ResolverBudget > 0 && errors.Is(err, context.DeadlineExceeded) {
+				err = fmt.Errorf("no answer within %s", ResolverBudget)
+			}
+			results[i] = result{imgs, err}
+		}(i, r)
+	}
+	wg.Wait()
 	errs = map[string]error{}
-	for _, r := range Resolvers() {
-		imgs, err := r.List(ctx, get)
-		if err != nil {
-			errs[r.Distro()] = err
+	for i, r := range rs {
+		if results[i].err != nil {
+			errs[r.Distro()] = results[i].err
 			continue
 		}
-		for _, im := range imgs {
+		for _, im := range results[i].imgs {
 			im = normalizeImage(im)
 			if im.SHA256 == "" && im.SHA512 == "" {
 				continue // distributor published neither: drop it

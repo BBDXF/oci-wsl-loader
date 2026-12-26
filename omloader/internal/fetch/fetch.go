@@ -90,6 +90,32 @@ func (f *Fetcher) bases() []config.Base {
 	return b
 }
 
+// docBases returns the servers a metadata document is read from: the selected bases plus
+// every other enabled server of the source, deduplicated by URL. A catalog document is
+// tiny and every server of a source can serve it, so they are all raced concurrently;
+// the mirror selection still governs the (large) archives themselves.
+func (f *Fetcher) docBases() []config.Base {
+	var out []config.Base
+	seen := map[string]bool{}
+	add := func(bs []config.Base) {
+		for _, b := range bs {
+			if b.URL != "" && !seen[b.URL] {
+				seen[b.URL] = true
+				out = append(out, b)
+			}
+		}
+	}
+	add(f.bases())
+	var extra []config.Base
+	for _, id := range f.Cfg.ServerNames(f.Source) {
+		if m := f.src.Servers[id]; m.IsEnabled() {
+			extra = append(extra, config.Base{Name: id, Title: m.Title, URL: m.FullURL(), Rewrite: m.Rewrite})
+		}
+	}
+	add(extra)
+	return out
+}
+
 // ranking reports whether candidates are ordered by measured latency (mirror: auto or mirror_policy.strategy fastest).
 func (f *Fetcher) ranking() bool {
 	m := f.Mirror
@@ -214,6 +240,7 @@ func retriable(err error) bool {
 
 // MetaDoc fetches a small metadata document (index/catalog) honouring cache TTL/offline modes.
 // Metadata is NOT signature-verified (no GPG); only downloaded blobs are digest-checked against it.
+// Every server is raced concurrently; the first valid JSON wins.
 func (f *Fetcher) MetaDoc(ctx context.Context, rel string) ([]byte, error) {
 	key := f.Source + "|" + rel
 	cached, age, cerr := f.Cache.GetMeta(key)
@@ -228,43 +255,46 @@ func (f *Fetcher) MetaDoc(ctx context.Context, rel string) ([]byte, error) {
 		f.infof("catalog %s: using the cached copy (%s old, refreshed after %s)", rel, age.Round(time.Second), ttl)
 		return cached, nil
 	}
-	var last error
-	bs := f.order(ctx)
-	for bi, b := range bs {
-		u := f.rewrite(join(b.URL, b.Rel(rel)))
-		var body []byte
-		for try := 0; try <= f.retries(); try++ {
-			if try > 0 {
-				f.backoff(try)
-			}
-			body, last = f.getAll(ctx, u)
-			if last == nil && !json.Valid(body) {
-				last, body = fmt.Errorf("%s: not valid JSON", u), nil
-			}
-			if last == nil || !retriable(last) {
-				break
-			}
+	if f.Cache.MetaFailed(key) {
+		if cerr == nil {
+			f.infof("catalog %s: every server failed recently; using the cached copy (%s old)", rel, age.Round(time.Second))
+			return cached, nil
 		}
-		if last != nil {
-			fmt.Fprintf(f.Warn, "warning: %s server could not deliver %s: %v%s\n", b.Name, rel, last, nextHint(bs, bi, "the catalog is then read from"))
-			continue
+		return nil, fmt.Errorf("every server failed within the last %s and nothing is cached", cache.MetaFailTTL)
+	}
+	bs := f.docBases()
+	cands := make([]urlCand, len(bs))
+	for i, b := range bs {
+		cands[i] = urlCand{b.Name, f.rewrite(join(b.URL, b.Rel(rel)))}
+	}
+	res := f.raceDocs(ctx, cands, func(u string, body []byte) error {
+		if !json.Valid(body) {
+			return fmt.Errorf("%s: not valid JSON", u)
 		}
-		if bi > 0 || b.URL != f.src.URL {
-			fmt.Fprintf(f.Warn, "note: catalog %s came from %s (%s); catalogs are not signature-verified, but every download is sha256-checked against them, so image integrity is not affected\n", rel, b.Name, hostOf(u))
+		return nil
+	})
+	if w := docWinner(res); w >= 0 {
+		if w > 0 || bs[w].URL != f.src.URL {
+			fmt.Fprintf(f.Warn, "note: catalog %s came from %s (%s); catalogs are not signature-verified, but every download is sha256-checked against them, so image integrity is not affected\n", rel, bs[w].Name, hostOf(cands[w].u))
 		} else {
-			f.infof("catalog %s loaded from %s (%s)", rel, b.Name, hostOf(u))
+			f.infof("catalog %s loaded from %s (%s)", rel, bs[w].Name, hostOf(cands[w].u))
 		}
-		f.Cache.PutMeta(key, body)
-		return body, nil
+		f.Cache.PutMeta(key, res[w].body)
+		f.Cache.ClearMetaFail(key)
+		return res[w].body, nil
+	}
+	f.Cache.PutMetaFail(key)
+	if len(res) == 0 {
+		return nil, errors.New("no mirror configured")
+	}
+	for _, r := range res {
+		fmt.Fprintf(f.Warn, "warning: %s server could not deliver %s: %v\n", r.name, rel, r.err)
 	}
 	if cerr == nil {
-		fmt.Fprintf(f.Warn, "warning: every catalog server failed (%v); using the cached %s from %s ago, so the list may be out of date\n", last, rel, age.Round(time.Second))
+		fmt.Fprintf(f.Warn, "warning: every catalog server failed (%v); using the cached %s from %s ago, so the list may be out of date\n", res[len(res)-1].err, rel, age.Round(time.Second))
 		return cached, nil
 	}
-	if last == nil {
-		last = errors.New("no mirror configured")
-	}
-	return nil, last
+	return nil, res[len(res)-1].err
 }
 
 func (f *Fetcher) getAll(ctx context.Context, u string) ([]byte, error) {
@@ -281,6 +311,73 @@ func (f *Fetcher) getAll(ctx context.Context, u string) ([]byte, error) {
 		return nil, fmt.Errorf("%s: %w", u, httpStatusErr(resp.StatusCode))
 	}
 	return io.ReadAll(io.LimitReader(resp.Body, 256<<20))
+}
+
+// docResult is the outcome of one document candidate.
+type docResult struct {
+	name string // server/mirror label
+	url  string
+	body []byte
+	err  error
+}
+
+// docWinner is the index of the first successful candidate, or -1.
+func docWinner(res []docResult) int {
+	for i, r := range res {
+		if r.err == nil {
+			return i
+		}
+	}
+	return -1
+}
+
+// raceDocs fetches every candidate of one document CONCURRENTLY: the first
+// success wins and the losers are cancelled (their retries stop too). Each
+// candidate keeps its own retry budget, so a dead host costs its retries once
+// while the others run — not once per candidate in sequence. validate, when
+// set, checks each body; a failed validation counts as a retryable failure.
+// Returns one result per candidate, in order.
+func (f *Fetcher) raceDocs(ctx context.Context, cands []urlCand, validate func(u string, body []byte) error) []docResult {
+	out := make([]docResult, len(cands))
+	if len(cands) == 0 {
+		return out
+	}
+	rctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var mu sync.Mutex
+	won := false
+	var wg sync.WaitGroup
+	for i, c := range cands {
+		wg.Add(1)
+		go func(i int, c urlCand) {
+			defer wg.Done()
+			var body []byte
+			var last error
+			for try := 0; try <= f.retries(); try++ {
+				if try > 0 {
+					f.backoff(try)
+				}
+				body, last = f.getAll(rctx, c.u)
+				if last == nil && validate != nil {
+					if last = validate(c.u, body); last != nil {
+						body = nil
+					}
+				}
+				if last == nil || !retriable(last) || rctx.Err() != nil {
+					break
+				}
+			}
+			mu.Lock()
+			out[i] = docResult{c.name, c.u, body, last}
+			if last == nil && !won {
+				won = true
+				cancel() // the losers observe rctx.Err and stop retrying
+			}
+			mu.Unlock()
+		}(i, c)
+	}
+	wg.Wait()
+	return out
 }
 
 // Blob returns the path of the cached file with the given sha256, downloading rel (primary/mirrors, with

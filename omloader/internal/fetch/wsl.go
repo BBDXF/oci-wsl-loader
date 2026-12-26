@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"omloader/internal/cache"
 	"omloader/internal/config"
 	"omloader/internal/wsldistro"
 )
@@ -182,6 +183,10 @@ func (f *Fetcher) BlobURLSum(ctx context.Context, url, sha256hex, sha512hex stri
 // GetDoc fetches a (non-JSON) document such as a CHECKSUM file with the same cache/TTL/offline rules as MetaDoc.
 // The official URL is tried first (a lagging mirror must not describe files the official host does not have), the
 // mirrors' rewrites of it after.
+// GetDoc fetches the document at an absolute URL, racing every candidate
+// (the official URL and each server's rewrite of it) CONCURRENTLY: the first
+// success wins, so a slow or blocked host no longer delays the document
+// behind its full retry budget. Cached like every other metadata document.
 func (f *Fetcher) GetDoc(ctx context.Context, url string) ([]byte, error) {
 	key := f.Source + "|doc|" + url
 	cached, age, cerr := f.Cache.GetMeta(key)
@@ -196,40 +201,35 @@ func (f *Fetcher) GetDoc(ctx context.Context, url string) ([]byte, error) {
 		f.infof("document %s: using the cached copy (%s old)", path.Base(url), age.Round(time.Second))
 		return cached, nil
 	}
+	if f.Cache.MetaFailed(key) {
+		if cerr == nil {
+			f.infof("document %s: every server failed recently; using the cached copy (%s old)", path.Base(url), age.Round(time.Second))
+			return cached, nil
+		}
+		return nil, fmt.Errorf("every server failed within the last %s and nothing is cached", cache.MetaFailTTL)
+	}
 	cands := f.urlCandidates(ctx, url)
-	// official first
+	// official first: when several candidates answer, the earliest in this order wins
 	sort.SliceStable(cands, func(i, j int) bool {
 		return cands[i].name == config.MirrorOfficial && cands[j].name != config.MirrorOfficial
 	})
-	var last error
-	for i, c := range cands {
-		var body []byte
-		for try := 0; try <= f.retries(); try++ {
-			if try > 0 {
-				f.backoff(try)
-			}
-			body, last = f.getAll(ctx, c.u)
-			if last == nil || !retriable(last) {
-				break
-			}
-		}
-		if last == nil {
-			f.infof("document %s loaded from %s (%s)", path.Base(url), c.name, hostOf(c.u))
-			f.Cache.PutMeta(key, body)
-			return body, nil
-		}
-		next := ""
-		if i+1 < len(cands) {
-			next = fmt.Sprintf("; no harm done: %s is read from %s next", path.Base(url), cands[i+1].name)
-		}
-		fmt.Fprintf(f.Warn, "warning: %s could not deliver %s: %v%s\n", c.name, path.Base(url), last, next)
+	res := f.raceDocs(ctx, cands, nil)
+	if w := docWinner(res); w >= 0 {
+		f.infof("document %s loaded from %s (%s)", path.Base(url), res[w].name, hostOf(res[w].url))
+		f.Cache.PutMeta(key, res[w].body)
+		f.Cache.ClearMetaFail(key)
+		return res[w].body, nil
+	}
+	f.Cache.PutMetaFail(key)
+	if len(res) == 0 {
+		return nil, fmt.Errorf("no server configured")
+	}
+	for _, r := range res {
+		fmt.Fprintf(f.Warn, "warning: %s could not deliver %s: %v\n", r.name, path.Base(url), r.err)
 	}
 	if cerr == nil {
-		fmt.Fprintf(f.Warn, "warning: using the cached %s from %s ago because every server failed: %v\n", path.Base(url), age.Round(time.Second), last)
+		fmt.Fprintf(f.Warn, "warning: using the cached %s from %s ago because every server failed: %v\n", path.Base(url), age.Round(time.Second), res[len(res)-1].err)
 		return cached, nil
 	}
-	if last == nil {
-		last = fmt.Errorf("no server configured")
-	}
-	return nil, last
+	return nil, res[len(res)-1].err
 }

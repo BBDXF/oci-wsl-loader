@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -236,13 +237,18 @@ func TestBlobURLSumSha512Only(t *testing.T) {
 	}
 }
 
-// TestGetDocOfficialFirstThenMirror: documents are read from the official URL, a mirror's rewrite of it is only the
-// fallback, and the document is cached.
-func TestGetDocOfficialFirstThenMirror(t *testing.T) {
-	var hits []string
+// TestGetDocRacesOfficialAndMirror: every candidate of a document is fetched concurrently and the first success
+// wins — here the official URL 404s and the mirror's rewrite delivers; both candidates are raced and the document
+// is cached.
+func TestGetDocRacesOfficialAndMirror(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits = append(hits, r.URL.Path)
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
 		if r.URL.Path == "/mirror/CHECKSUM" {
+			time.Sleep(20 * time.Millisecond) // let the official 404 land first: both must be raced
 			w.Write([]byte("from mirror"))
 			return
 		}
@@ -257,11 +263,25 @@ func TestGetDocOfficialFirstThenMirror(t *testing.T) {
 	if err != nil || string(b) != "from mirror" {
 		t.Fatalf("%q %v", b, err)
 	}
-	if len(hits) != 2 || hits[0] != "/official/CHECKSUM" || hits[1] != "/mirror/CHECKSUM" {
-		t.Fatalf("official first, then the mirror: %v", hits)
+	mu.Lock()
+	got := map[string]int{}
+	for k, v := range hits {
+		got[k] = v
 	}
-	hits = nil
-	if b, err := f.GetDoc(context.Background(), srv.URL+"/official/CHECKSUM"); err != nil || string(b) != "from mirror" || len(hits) != 0 {
-		t.Fatalf("second read is cached: %q %v %v", b, err, hits)
+	mu.Unlock()
+	if got["/official/CHECKSUM"] != 1 || got["/mirror/CHECKSUM"] != 1 {
+		t.Fatalf("official and mirror must both be raced once: %v", got)
+	}
+	if b, err := f.GetDoc(context.Background(), srv.URL+"/official/CHECKSUM"); err != nil || string(b) != "from mirror" {
+		t.Fatalf("second read is cached: %q %v", b, err)
+	}
+	mu.Lock()
+	n := 0
+	for _, v := range hits {
+		n += v
+	}
+	mu.Unlock()
+	if n != 2 {
+		t.Fatalf("the cached second read must hit no server: %v", got)
 	}
 }

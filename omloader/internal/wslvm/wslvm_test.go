@@ -35,8 +35,12 @@ func TestArgsVNC(t *testing.T) {
 func TestArgsSpiceNoneAndErrors(t *testing.T) {
 	c := Config{Name: "x", Disk: "/d", Vars: "/v", Display: DisplaySpice}
 	a, _ := c.Args()
-	if j := strings.Join(a, " "); !strings.Contains(j, "-spice addr=127.0.0.1,port=5930") || !strings.Contains(j, "qxl-vga") || strings.Contains(j, "-vnc") {
+	if j := strings.Join(a, " "); !strings.Contains(j, "-spice addr=127.0.0.1,port=5930") || !strings.Contains(j, "qxl-vga") ||
+		!strings.Contains(j, " -serial none ") || strings.Contains(j, "-vnc") {
 		t.Errorf("spice: %s", j)
+	}
+	if b := c.Banner(); !strings.Contains(b, "spice://localhost:5930") || strings.Contains(b, "serial console") {
+		t.Errorf("spice banner: %s", b)
 	}
 	c.Display = DisplayNone
 	if a, _ = c.Args(); strings.Contains(strings.Join(a, " "), "-vnc") {

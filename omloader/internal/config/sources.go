@@ -80,7 +80,7 @@ func (b Base) Rel(rel string) string {
 	return rel
 }
 
-func (m Mirror) fullURL() string {
+func (m Mirror) FullURL() string {
 	u := strings.TrimRight(m.URL, "/")
 	if m.Path != "" {
 		u += "/" + strings.Trim(m.Path, "/")
@@ -136,7 +136,7 @@ func (c *Config) presetBases(name string) []Base {
 	}
 	for _, id := range c.ServerNames(name) {
 		if m := s.Servers[id]; m.Region == c.MirrorPolicy.RegionPreset {
-			out = append(out, Base{Name: id, Title: m.Title, URL: m.fullURL(), Rewrite: m.Rewrite})
+			out = append(out, Base{Name: id, Title: m.Title, URL: m.FullURL(), Rewrite: m.Rewrite})
 		}
 	}
 	return out
@@ -174,7 +174,7 @@ func (c *Config) SourceBases(name, mirror string) ([]Base, error) {
 		out = append([]Base{official}, legacy...)
 		for _, id := range c.ServerNames(name) {
 			m := s.Servers[id]
-			out = append(out, Base{Name: id, Title: m.Title, URL: m.fullURL(), Rewrite: m.Rewrite})
+			out = append(out, Base{Name: id, Title: m.Title, URL: m.FullURL(), Rewrite: m.Rewrite})
 		}
 		if c.MirrorPolicy.Strategy == "mirror-only" {
 			out = out[1:]
@@ -184,7 +184,7 @@ func (c *Config) SourceBases(name, mirror string) ([]Base, error) {
 		if !ok || !m.IsEnabled() {
 			return nil, fmt.Errorf("source %q has no mirror %q (available: %s, %s, %s)", name, mirror, MirrorOfficial, MirrorAuto, strings.Join(c.ServerNames(name), ", "))
 		}
-		sel := Base{Name: mirror, Title: m.Title, URL: m.fullURL(), Rewrite: m.Rewrite}
+		sel := Base{Name: mirror, Title: m.Title, URL: m.FullURL(), Rewrite: m.Rewrite}
 		if c.MirrorPolicy.Strategy == "mirror-only" {
 			return []Base{sel}, nil
 		}

@@ -148,7 +148,7 @@ func InitPrefill(c *config.Config, hints ImageHints, image string) []InitField {
 		rows = append(rows,
 			InitField{FVMMemory, or(vm.Memory, "2G"), src(vm.Memory != "")},
 			InitField{FVMCPUs, cpus, src(vm.CPUs > 0)},
-			InitField{FVMDisplay, or(vm.Display, "window"), src(vm.Display != "")},
+			InitField{FVMDisplay, or(vm.Display, "spice"), src(vm.Display != "")},
 			InitField{FVMDisk, or(hints.VMDisk, config.DefaultVMRootSize), src(hints.VMDiskOwn)})
 	}
 	return rows
