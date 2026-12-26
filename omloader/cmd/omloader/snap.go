@@ -15,9 +15,10 @@ import (
 	"omloader/internal/snapmgr"
 )
 
-const snapUsage = `usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT -c omloader.yaml
+const snapUsage = `usage: omloader snapshot <op> [flags] <image> [args]   common flags: --root SNAPROOT --images-root IMGROOT --instance SFX -c omloader.yaml
 Snapshots are managed here, in the loader, before the image is booted (no hot snapshots).
 Model: base = the original image (read-only), current = your live state; snapshots are labelled frozen points in between.
+--instance SFX operates on that instance's snapshot tree ("" the default instance = the image itself, a number, or a custom name).
   list <image> [--tree] [--sizes]
   create <image> <label> [--note TEXT] [--tag T]...       freeze the live state as <label>
   revert <image> <label|base> [--keep LABEL]              discard the live state, continue from <label>/base (alias: rollback)
@@ -58,6 +59,7 @@ func runSnap(args []string, out, errw io.Writer) int {
 	fs.SetOutput(errw)
 	root := fs.String("root", "", "snapshots root (default storage.snapshots.path)")
 	ir := fs.String("images-root", "", "images root (default storage.images.path)")
+	instFlag := fs.String("instance", "", `instance suffix ("" the default instance, a number, or a custom name): operate on that instance's snapshot tree`)
 	cfg := fs.String("c", "", "global omloader.yaml")
 	tree := fs.Bool("tree", false, "tree view")
 	sizes := fs.Bool("sizes", false, "show on-disk sizes")
@@ -93,6 +95,11 @@ func runSnap(args []string, out, errw io.Writer) int {
 	if strings.ContainsAny(image, "/\\") || image == ".." {
 		return fail(fmt.Errorf("invalid image name %q", image))
 	}
+	suffix := *instFlag
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return fail(err)
+	}
+	key := snapmgr.Key(image, suffix) // the instance's snapshot tree: <image>, <image>-N or <image>-<name>
 	g, err := config.Load(*cfg, "")
 	if err != nil {
 		return fail(err)
@@ -103,12 +110,12 @@ func runSnap(args []string, out, errw io.Writer) int {
 	if *ir == "" {
 		*ir = g.Config.Storage.Images.Path
 	}
-	st, err := snapmgr.Open(*root, image, op == "create" || op == "list")
+	st, err := snapmgr.Open(*root, key, op == "create" || op == "list")
 	if err != nil {
 		return fail(err)
 	}
 	st.Ret, st.MaxDepth = g.Config.Snapshot.Retention, g.Config.Snapshot.MaxChainDepth
-	imgDir := filepath.Join(*ir, image)
+	imgDir := filepath.Join(*ir, image) // the BASE image's directory (image.yaml is per base image)
 	var res *config.Resolved
 	if _, serr := os.Stat(filepath.Join(imgDir, "image.yaml")); serr == nil {
 		if res, err = config.Load(*cfg, filepath.Join(imgDir, "image.yaml")); err != nil {
@@ -211,7 +218,7 @@ func runSnap(args []string, out, errw io.Writer) int {
 			return fail(rerr)
 		}
 		if *nn == "" {
-			*nn = image + "-flat-" + pos[1]
+			*nn = snapmgr.FlatName(key, pos[1]) // <key>-flat-<label>: the instance key, not the bare image name
 		}
 		o := boot.DMOptions{SnapRoot: *root, ImagesRoot: *ir, Image: image, Node: id, NewName: *nn, Raw: *raw, Qcow2: *qc, Compress: *comp}
 		o.RootWant, _ = config.EffectiveVMRootSize(res.Config.GuestDefaults, *res.Image)

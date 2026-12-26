@@ -35,7 +35,9 @@ const usageM4 = `  omloader images list [--source S] [--mirror M] [--type contai
   omloader source list|test [NAME] [--mirror M] [-c omloader.yaml] [--offline]   (M: official | auto | a server id from sources.yaml; docs/sources.md)
   omloader source ref IMAGE [--source dockerhub] [--mirror M] [-c omloader.yaml]    (Docker Hub image reference rewritten for a proxy mirror; experimental)
   omloader images rm NAME [--with-data] [--images-root D] [--snap-root D] [--data-root D] [-c omloader.yaml]   (refuses while it runs or has snapshots/instances, unless --with-data)
-  omloader instance ls|rm IMAGE N [--snap-root D] [-c omloader.yaml]   (parallel instances; rm deletes the instance's snapshot tree)
+  omloader instance create IMAGE [NAME] [--images-root D] [--snap-root D] [-c omloader.yaml]   (no NAME: the next free number; each instance has its own snapshot tree)
+  omloader instance list [--image X] [--images-root D] [--snap-root D] [-c omloader.yaml]   (alias: ls)
+  omloader instance rm IMAGE SUFFIX [--with-data] [--images-root D] [--snap-root D] [-c omloader.yaml]   (deletes the instance's snapshot tree; --with-data: its data volumes too)
   omloader cache ls|gc [--max-size-gb N] [-c omloader.yaml]
   omloader net status [-c omloader.yaml] [--offline]
 `

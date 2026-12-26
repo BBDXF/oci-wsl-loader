@@ -750,8 +750,9 @@ func TestImagesEnterBootsCurrentImmediately(t *testing.T) {
 	}
 	m, _ = newModel(t, true)
 	m.Update(R('j'))
-	m.Update(R('n'))
-	if b := m.Result().Boot; b.Image != "deb" || b.Index != 1 {
+	m.Update(R('n')) // the new-instance form; empty name = next free number
+	keys(m, "\n")
+	if b := m.Result().Boot; b.Image != "deb" || b.Suffix != "1" {
 		t.Fatalf("n = new parallel instance: %+v", m.Result())
 	}
 	m, _ = newModel(t, true)

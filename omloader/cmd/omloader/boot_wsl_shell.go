@@ -12,6 +12,7 @@ import (
 
 	"omloader/internal/boot"
 	"omloader/internal/config"
+	"omloader/internal/snapmgr"
 )
 
 // preflightBootWSL checks the host prerequisites that boot-wsl and boot-wsl shell
@@ -50,7 +51,7 @@ func preflightBootWSL(nspawnBin string, imageDir string) error {
 	return nil
 }
 
-// runBootWSLShell implements `omloader boot-wsl shell [--image NAME] [--index N]`.
+// runBootWSLShell implements `omloader boot-wsl shell [--image NAME] [--instance SFX]`.
 //
 // It gives a WSL-terminal-style interactive shell into a guest. If the guest is
 // already booted (an nspawn machine registered with systemd-machined, or its
@@ -69,7 +70,7 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	sr := fs.String("snap-root", "", "snapshots root (default storage.snapshots.path)")
 	dataRoot := fs.String("data-root", "", "data volumes root")
 	nspawn := fs.String("nspawn", "systemd-nspawn", "systemd-nspawn binary (or --nspawn=echo to dry print)")
-	index := fs.Int("index", 0, "instance index for parallel boots of the same image (matches boot-wsl --index)")
+	instance := instanceFlags(fs, errw)
 	shell := fs.String("shell", "", "shell to run in the guest (default /bin/bash, falls back to /bin/sh)")
 	user := fs.String("user", "", "account to attach as (default: the guest's runtime.autologin_user, else root)")
 	pos, err := parse(fs, args)
@@ -84,6 +85,10 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
 		return fail(fmt.Errorf("--image NAME (or a positional image name) required (no path separators)"))
 	}
+	suffix := instance()
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return fail(err)
+	}
 
 	// Resolve images-root (needed for the image-dir preflight) and check the host
 	// tools / image integrity up front, so a stale or missing guest is reported
@@ -94,7 +99,7 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 		}
 	}
 	if res, err := config.Load(*cfg, filepath.Join(*ir, *image, "image.yaml")); err == nil && isVMImage(res) {
-		return shellVM(*image, *index, *cfg, *ir, *sr, out, errw)
+		return shellVM(*image, suffix, *cfg, *ir, *sr, out, errw)
 	}
 	if *nspawn != "echo" {
 		if err := preflightBootWSL(*nspawn, filepath.Join(*ir, *image)); err != nil {
@@ -102,12 +107,8 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 		}
 	}
 
-	inst := ""
-	if *index > 0 {
-		inst = fmt.Sprintf("-%d", *index)
-	}
-	machine := *image + inst
-	rootfs := filepath.Join("/newroot", *image+inst)
+	machine := snapmgr.Key(*image, suffix)
+	rootfs := filepath.Join("/newroot", machine)
 
 	if running, pid := findRunningGuest(machine, rootfs); running {
 		sh := *shell
@@ -169,12 +170,15 @@ func runBootWSLShell(args []string, out, errw io.Writer) int {
 	// path keeps stdio attached to the guest init), then report how to re-attach
 	// on a later terminal.
 	fmt.Fprintf(out, "omloader: instance %s is not booted; booting it now\n", machine)
-	bootArgs := append([]string{"--image", *image}, shellBootArgs(*cfg, *ir, *sr, *dataRoot, *index)...)
+	bootArgs := append([]string{"--image", *image}, shellBootArgs(*cfg, *ir, *sr, *dataRoot, suffix)...)
 	if rc := runBootWSL(bootArgs, out, errw); rc != 0 {
 		return rc
 	}
-	fmt.Fprintf(out, "omloader: guest exited. Re-attach anytime with: omloader boot-wsl shell --image %s%s\n",
-		*image, map[bool]string{true: fmt.Sprintf(" --index %d", *index), false: ""}[*index > 0])
+	re := ""
+	if suffix != "" {
+		re = " --instance " + suffix
+	}
+	fmt.Fprintf(out, "omloader: guest exited. Re-attach anytime with: omloader boot-wsl shell --image %s%s\n", *image, re)
 	return 0
 }
 
@@ -200,7 +204,7 @@ func attachUser(cfgPath, imageDir string) string {
 
 // shellBootArgs are the flags passed to the normal boot path when the shell
 // command falls through to booting a not-running guest.
-func shellBootArgs(cfg, ir, sr, dataRoot string, index int) []string {
+func shellBootArgs(cfg, ir, sr, dataRoot, suffix string) []string {
 	a := []string{}
 	if cfg != "" {
 		a = append(a, "-c", cfg)
@@ -214,8 +218,8 @@ func shellBootArgs(cfg, ir, sr, dataRoot string, index int) []string {
 	if dataRoot != "" {
 		a = append(a, "--data-root", dataRoot)
 	}
-	if index > 0 {
-		a = append(a, "--index", fmt.Sprint(index))
+	if suffix != "" {
+		a = append(a, "--instance", suffix)
 	}
 	return a
 }
@@ -329,8 +333,8 @@ func isAllDigits(s string) bool {
 
 // shellVM is `shell` for a VM image: a running VM keeps its serial console on the terminal that started it, so
 // attaching shows how to reach it (browser desktop, VNC, ssh, rdp); a stopped one is booted here.
-func shellVM(image string, index int, cfg, ir, sr string, out, errw io.Writer) int {
-	key := boot.SnapKey(image, index)
+func shellVM(image, suffix, cfg, ir, sr string, out, errw io.Writer) int {
+	key := snapmgr.Key(image, suffix)
 	if v, ok := readVMInfo(key); ok && running(key) {
 		fmt.Fprintf(out, "VM %s is running (pid %d). Its serial console is on the terminal that started it; connect with:\n", key, v.PID)
 		if v.Web != "" {
@@ -348,7 +352,10 @@ func shellVM(image string, index int, cfg, ir, sr string, out, errw io.Writer) i
 		}
 		return 0
 	}
-	a := []string{"--image", image, "--index", fmt.Sprint(index)}
+	a := []string{"--image", image}
+	if suffix != "" {
+		a = append(a, "--instance", suffix)
+	}
 	if cfg != "" {
 		a = append(a, "-c", cfg)
 	}

@@ -114,12 +114,12 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	// bare image name: two boots of one image must be distinguishable from
 	// inside the guest (banner, prompt, `hostname`). Index 0 keys to the
 	// image name, so single-instance boots are unchanged.
-	hkey := SnapKey(o.Image, o.Index)
+	hkey := SnapKey(o.Image, o.Instance)
 	hostName, keepHost := config.ResolveHostname(res.Config.GuestDefaults, img.Runtime, hkey)
 	if o.Init != nil {
 		rtc = o.Init.ApplyRuntime(rtc)
 		if !o.Init.keep(FHostname) && o.Init.Hostname != "" {
-			hostName, keepHost = scaleInitHostname(o.Init.Hostname, o.Image, o.Index), false
+			hostName, keepHost = scaleInitHostname(o.Init.Hostname, o.Image, o.Instance), false
 		}
 	}
 	rtc.Hostname = hostName
@@ -230,7 +230,7 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 	if err := os.WriteFile(o.SwitchFile, []byte(spec.Encode()), 0o600); err != nil {
 		return fail(err)
 	}
-	(&snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Index)}).MarkInUse(p.Target)
+	(&snapmgr.Store{Root: o.SnapRoot, Image: SnapKey(o.Image, o.Instance)}).MarkInUse(p.Target)
 	fmt.Fprintf(out, "OMLOADER: overlay root ready at %s (layers=%d), init=%s\n", o.NewRoot, len(p.Layers), strings.Join(spec.Init, " "))
 	return spec, nil
 }
@@ -243,15 +243,15 @@ func ExecuteOverlay(o Options, res *config.Resolved, p *Plan, r Runner) (*Switch
 // sanitised image name is indistinguishable from the default and scales too;
 // anything else wins untouched.
 // ScaleInitHostname is scaleInitHostname for the other boot adapters (the WSL VM launcher's cloud-init seed).
-func ScaleInitHostname(name, image string, index int) string {
-	return scaleInitHostname(name, image, index)
+func ScaleInitHostname(name, image, suffix string) string {
+	return scaleInitHostname(name, image, suffix)
 }
 
-func scaleInitHostname(name, image string, index int) string {
-	if name == "" || index <= 0 || name != config.SanitizeHostname(image) {
+func scaleInitHostname(name, image, suffix string) string {
+	if name == "" || suffix == "" || name != config.SanitizeHostname(image) {
 		return name
 	}
-	return config.SanitizeHostname(SnapKey(image, index))
+	return config.SanitizeHostname(SnapKey(image, suffix))
 }
 
 // bindBusybox makes the loader's static busybox available in the guest without ever storing it in a snapshot layer: the binary

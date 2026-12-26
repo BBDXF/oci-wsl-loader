@@ -4,16 +4,25 @@ import "testing"
 
 type instFake struct {
 	*cleanFake
-	rows map[string][]InstanceRow
+	rows  map[string][]InstanceRow
+	extra []ImageInfo // extra base images (collision tests)
 }
 
 func (f *instFake) Instances(image string) []InstanceRow { return f.rows[image] }
 
+func (f *instFake) Images() ([]ImageInfo, error) {
+	imgs, err := f.fakeSvc.Images()
+	if err != nil {
+		return nil, err
+	}
+	return append(imgs, f.extra...), nil
+}
+
 func newInstModel(t *testing.T) (*Model, *instFake) {
 	t.Helper()
 	f := &instFake{cleanFake: &cleanFake{fakeSvc: newFake()}, rows: map[string][]InstanceRow{
-		"alpine": {{Index: 0, Exists: true, Size: 9 << 20, Snaps: 1}, {Index: 1, Exists: true, Size: 5 << 20, Snaps: 2}, {Index: 2, Exists: true, Running: true, Size: 1 << 20}},
-		"deb":    {{Index: 0}},
+		"alpine": {{Suffix: "", Exists: true, Size: 9 << 20, Snaps: 1}, {Suffix: "1", Exists: true, Size: 5 << 20, Snaps: 2}, {Suffix: "2", Exists: true, Running: true, Size: 1 << 20}},
+		"deb":    {{Suffix: ""}},
 	}}
 	m := New(f, Theme{ASCII: true})
 	m.Init()
@@ -50,36 +59,38 @@ func TestInstanceRowsUnderImage(t *testing.T) {
 
 func TestBaseRowCreatesInstances(t *testing.T) {
 	m, _ := newInstModel(t)
-	m.Update(N("enter")) // base row of alpine: #0..#2 are used -> #3
-	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Image != "alpine" || b.Index != 3 || b.Ephemeral {
+	m.Update(N("enter")) // base row of alpine: the new-instance form; #0..#2 are used -> #3
+	m.Update(N("enter")) // empty name = next free number
+	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Image != "alpine" || b.Suffix != "3" || b.Ephemeral {
 		t.Fatalf("%+v", m.Result())
 	}
 	m, _ = newInstModel(t)
 	down(m, 4) // deb base row: nothing started yet -> its first instance is #0
 	m.Update(N("enter"))
-	if b := m.Result().Boot; b.Image != "deb" || b.Index != 0 {
-		t.Fatalf("%+v", m.Result())
+	m.Update(N("enter"))
+	if b := m.Result().Boot; b.Image != "deb" || b.Suffix != "" {
+		t.Fatalf("%+v", b)
 	}
 }
 
 func TestInstanceRowActions(t *testing.T) {
 	m, _ := newInstModel(t)
 	down(m, 2)
-	m.Update(N("enter")) // stopped instance #1: boots it (durable, index 1)
-	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Image != "alpine" || b.Index != 1 || b.Ephemeral {
+	m.Update(N("enter")) // stopped instance #1: boots it (durable)
+	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Image != "alpine" || b.Suffix != "1" || b.Ephemeral {
 		t.Fatalf("%+v", m.Result())
 	}
 	m, _ = newInstModel(t)
 	down(m, 1)
-	m.Update(N("enter")) // #0 stopped: continues the first instance (index 0)
-	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Index != 0 {
-		t.Fatalf("%+v", m.Result())
+	m.Update(N("enter")) // #0 stopped: continues the default instance
+	if b := m.Result().Boot; b.Suffix != "" {
+		t.Fatalf("%+v", b)
 	}
 	m, _ = newInstModel(t)
 	down(m, 3)
 	m.Update(N("enter")) // running instance #2: attach
-	if b := m.Result().Boot; m.Result().Kind != ResAttach || b.Index != 2 {
-		t.Fatalf("%+v", m.Result())
+	if b := m.Result().Boot; m.Result().Kind != ResAttach || b.Suffix != "2" {
+		t.Fatalf("%+v", b)
 	}
 	m, f := newInstModel(t)
 	down(m, 3)
@@ -112,8 +123,45 @@ func TestInstanceRowActions(t *testing.T) {
 	}
 	m, _ = newInstModel(t)
 	down(m, 2)
-	m.Update(R('n')) // new instance from an instance row: next free index
-	if b := m.Result().Boot; b.Index != 3 || b.Ephemeral {
-		t.Fatalf("%+v", m.Result())
+	m.Update(R('n')) // new instance from an instance row: the form; empty = next free suffix
+	m.Update(N("enter"))
+	if b := m.Result().Boot; b.Suffix != "3" || b.Ephemeral {
+		t.Fatalf("%+v", b)
+	}
+}
+
+func TestNewInstanceNamed(t *testing.T) {
+	m, _ := newInstModel(t)
+	m.Update(R('n')) // base row of alpine: the new-instance form
+	mustHave(t, m, "New instance", "next free number")
+	for _, r := range "dev" {
+		m.Update(R(r))
+	}
+	m.Update(N("enter"))
+	if b := m.Result().Boot; m.Result().Kind != ResBoot || b.Image != "alpine" || b.Suffix != "dev" {
+		t.Fatalf("%+v", b)
+	}
+	// a name that is already taken is refused
+	m, _ = newInstModel(t)
+	m.Update(R('n'))
+	m.Update(R('1'))
+	m.Update(N("enter"))
+	mustHave(t, m, "already exists")
+	if m.Done() {
+		t.Fatal("taken-name instance booted")
+	}
+	// a name whose key is an existing base image name is refused
+	f := &instFake{cleanFake: &cleanFake{fakeSvc: newFake()}, extra: []ImageInfo{{Name: "alpine-web"}}}
+	f.rows = map[string][]InstanceRow{"alpine": {{Suffix: "", Exists: true}}}
+	m = New(f, Theme{ASCII: true})
+	m.Init()
+	m.Update(R('n'))
+	for _, r := range "web" {
+		m.Update(R(r))
+	}
+	m.Update(N("enter"))
+	mustHave(t, m, "base image")
+	if m.Done() {
+		t.Fatal("colliding instance booted")
 	}
 }

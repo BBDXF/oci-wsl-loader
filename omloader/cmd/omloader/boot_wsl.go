@@ -17,6 +17,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -39,6 +40,38 @@ func init() {
 	}
 }
 
+// instanceFlags registers the --instance flag (plus the hidden legacy -index
+// numeric alias) on fl and returns the resolver: --instance wins, else -index
+// > 0 in its string form, else "" (the default instance). -index stays out of
+// the -h usage output.
+func instanceFlags(fl *flag.FlagSet, errw io.Writer) func() string {
+	sfx := fl.String("instance", "", `instance suffix ("" the default instance, a number, or a custom name): its snapshot tree, mount points and hostname become <image>-<suffix>`)
+	idx := fl.Int("index", 0, "legacy alias for --instance (numeric)")
+	fl.Usage = func() {
+		var b strings.Builder
+		fl.SetOutput(&b)
+		fl.PrintDefaults()
+		fl.SetOutput(errw)
+		lines := strings.Split(b.String(), "\n")
+		for i := 0; i < len(lines); i++ {
+			if strings.HasPrefix(lines[i], "  -index") { // the hidden alias and its usage line
+				i++
+				continue
+			}
+			fmt.Fprintln(errw, lines[i])
+		}
+	}
+	return func() string {
+		if *sfx != "" {
+			return *sfx
+		}
+		if *idx > 0 {
+			return strconv.Itoa(*idx)
+		}
+		return ""
+	}
+}
+
 func runBootWSL(args []string, out, errw io.Writer) int {
 	fail := func(err error) int { fmt.Fprintln(errw, "error:", err); return 1 }
 	fs := flag.NewFlagSet("boot-wsl", flag.ContinueOnError)
@@ -57,12 +90,16 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	bootFlag := fs.Bool("boot", false, "run the guest via systemd-nspawn --boot (systemd as PID 1). Default: run the adapter-computed guest init directly (works for systemd and busybox).")
 	network := fs.String("network", "host", "network mode: host (shared WSL eth0, default) | veth (--network-veth) | none (--private-network)")
 	acceptDefaults := fs.Bool("accept-defaults", false, "apply first-boot defaults without asking")
-	index := fs.Int("index", 0, "instance index for parallel boots of the same image; mount points become <image>-<index> (0 = single instance, compatible with Phase 1)")
+	instance := instanceFlags(fs, errw)
 	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
 		return 1
 	}
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
 		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+	}
+	suffix := instance()
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return fail(err)
 	}
 	g, err := config.Load(*cfg, "")
 	if err != nil {
@@ -80,7 +117,7 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	if isVMImage(res) { // VM: QEMU/KVM, qcow2 snapshot chain (boot_wsl_vm.go)
-		return runBootWSLVM(vmBoot{res: res, imageDir: dir, image: *image, index: *index, snap: *snap, eph: *eph, dry: *dry, accept: *acceptDefaults || kernelArg("omloader.init") == "accept", snapRoot: *sr}, out, errw)
+		return runBootWSLVM(vmBoot{res: res, imageDir: dir, image: *image, suffix: suffix, snap: *snap, eph: *eph, dry: *dry, accept: *acceptDefaults || kernelArg("omloader.init") == "accept", snapRoot: *sr}, out, errw)
 	}
 	if res.Image.Snapshots.Mode != "overlayfs" {
 		return fail(fmt.Errorf("boot-wsl requires overlayfs snapshot mode (image uses %q)", res.Image.Snapshots.Mode))
@@ -100,41 +137,41 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	// parallel (independent nspawn namespaces). The overlay/squashfs mounts must
 	// therefore be unique: give each boot its own NewRoot, RunDir and SwitchFile,
 	// named after the image and (for parallel instances of the same image) the
-	// --index. Without this, two parallel boots collide on the fixed mount points
-	// (the second fails with "/newroot is currently busy").
+	// --instance suffix. Without this, two parallel boots collide on the fixed
+	// mount points (the second fails with "/newroot is currently busy").
 	//
-	// Instance allocation: slot 0 is the default and the TUI's "boot this
-	// image" entry, but a running container still holds /newroot/<image>
+	// Instance allocation: the default instance (suffix "") is the TUI's "boot
+	// this image" entry, but a running container still holds /newroot/<image>
 	// mounted and nspawn's directory lock on it — .#<image>.lck, the flock
 	// nspawn's image_path_lock takes (a colliding second boot otherwise dies
 	// with "Directory tree ... is currently busy" after stacking a second
-	// overlay on the live one). So the default index means "first free slot":
-	// advance past busy instances. An explicit --index N is exact; a busy one
-	// fails with a clear message.
-	if instanceBusy(instanceRoot(*image, *index)) {
-		if *index == 0 {
-			n := 1
-			for instanceBusy(instanceRoot(*image, n)) {
-				n++
-			}
-			fmt.Fprintf(errw, "note: %s instance 0 is already running; booting parallel instance %d (%s)\n", *image, n, instanceRoot(*image, n))
-			*index = n
-		} else {
-			return fail(fmt.Errorf("instance %d of %s is already running (%s is busy); pass a free --index N", *index, *image, instanceRoot(*image, *index)))
+	// overlay on the live one). So the default suffix means "first free slot":
+	// advance past busy instances. An explicit --instance NAME is exact; a busy
+	// one fails with a clear message.
+	if instanceBusy(instanceRoot(*image, suffix)) {
+		if suffix != "" {
+			return fail(fmt.Errorf("instance %s of %s is already running (%s is busy); pass a free --instance NAME", suffix, *image, instanceRoot(*image, suffix)))
 		}
+		n := 1
+		for instanceBusy(instanceRoot(*image, strconv.Itoa(n))) {
+			n++
+		}
+		suffix = strconv.Itoa(n)
+		fmt.Fprintf(errw, "note: %s instance 0 is already running; booting parallel instance %s (%s)\n", *image, suffix, instanceRoot(*image, suffix))
 	}
 	inst := ""
-	if *index > 0 {
-		inst = fmt.Sprintf("-%d", *index)
+	if suffix != "" {
+		inst = "-" + suffix
 	}
 	// Parallel instances of the same image each get their own snapshot tree
-	// (SnapKey: <image>-N), so a non-ephemeral --index N boot is COW-safe and
-	// durable. --ephemeral just discards this instance's changes on exit.
-	if *index > 0 && !*eph {
-		fmt.Fprintln(errw, "note: --index N runs a parallel instance with its own snapshot tree (<image>-N); it is durable unless you add --ephemeral (discard changes on exit)")
+	// (snapmgr.Key: <image>-<suffix>), so a non-ephemeral --instance boot is
+	// COW-safe and durable. --ephemeral just discards this instance's changes
+	// on exit.
+	if suffix != "" && !*eph {
+		fmt.Fprintln(errw, "note: --instance NAME runs a parallel instance with its own snapshot tree (<image>-NAME); it is durable unless you add --ephemeral (discard changes on exit)")
 	}
 	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates},
-		Image: *image, Index: *index, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
+		Image: *image, Instance: suffix, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr, Shell: "auto",
 		DryRun: *dry, NoKexec: true, Container: true, Ephemeral: *eph, RO: *ro, NoInject: true,
 		DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw,
 		NewRoot:    filepath.Join("/newroot", *image+inst),
@@ -189,10 +226,10 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 		runMountOut("umount", "-lf", filepath.Join(o.RunDir, "base"))
 		// The guest has shut down and returned to the host, so this image is no
 		// longer running: allow snapshot/revert again. The store key must match
-		// MarkInUse's (ExecuteOverlay keys it SnapKey(image, index)): clearing
-		// the bare image key would decrement instance 0's refcount when a
+		// MarkInUse's (ExecuteOverlay keys it snapmgr.Key(image, suffix)): clearing
+		// the bare image key would decrement the default instance's refcount when a
 		// parallel instance boots and exits.
-		_ = (&snapmgr.Store{Root: *sr, Image: boot.SnapKey(*image, *index)}).ClearInUse()
+		_ = (&snapmgr.Store{Root: *sr, Image: boot.SnapKey(*image, suffix)}).ClearInUse()
 		// Best effort: drop this instance's cgroup subtree (payload +
 		// supervisor + the instance cgroup itself; the wrapper moved the
 		// nspawn parent in and it vacated to supervisor, so nothing of ours
@@ -203,13 +240,11 @@ func runBootWSL(args []string, out, errw io.Writer) int {
 	return launchNspawn(out, errw, *nspawn, *bootFlag, *asRoot, *network, spec)
 }
 
-// instanceRoot is the rootfs mount point of an instance slot: /newroot/<image>
-// for slot 0, /newroot/<image>-N for slot N>0 (mirrors boot.Options.NewRoot).
-func instanceRoot(image string, index int) string {
-	if index > 0 {
-		return filepath.Join("/newroot", fmt.Sprintf("%s-%d", image, index))
-	}
-	return filepath.Join("/newroot", image)
+// instanceRoot is the rootfs mount point of an instance: /newroot/<image> for
+// the default instance (suffix ""), /newroot/<image>-<suffix> otherwise
+// (mirrors boot.Options.NewRoot).
+func instanceRoot(image, suffix string) string {
+	return filepath.Join("/newroot", snapmgr.Key(image, suffix))
 }
 
 // instanceBusy reports whether an instance slot is taken: either a live guest

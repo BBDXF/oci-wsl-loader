@@ -31,20 +31,25 @@ func TestScanNspawnGuests(t *testing.T) {
 }
 
 func TestParseMachineName(t *testing.T) {
+	images := map[string]bool{"debian-bookworm": true, "a-b-c": true, "my-img": true, "img": true, "alpine": true, "ubuntu-24-04": true}
+	isImage := func(name string) bool { return images[name] }
 	for _, tc := range []struct {
-		in    string
-		image string
-		index int
+		in     string
+		image  string
+		suffix string
 	}{
-		{"debian-bookworm", "debian-bookworm", 0},
-		{"debian-bookworm-1", "debian-bookworm", 1},
-		{"a-b-c-13", "a-b-c", 13},
-		{"my-img", "my-img", 0}, // trailing non-numeric: part of the image name
-		{"img-2", "img", 2},     // inherent SnapKey ambiguity: a name ending in -N parses as an index
+		{"debian-bookworm", "debian-bookworm", ""},
+		{"debian-bookworm-1", "debian-bookworm", "1"},
+		{"a-b-c-13", "a-b-c", "13"},
+		{"my-img", "my-img", ""},                // trailing non-numeric: part of the image name
+		{"img-2", "img", "2"},                   // inherent SnapKey ambiguity: a name ending in -N parses as an instance
+		{"alpine-web", "alpine", "web"},         // custom-named instance
+		{"ubuntu-24-04-2", "ubuntu-24-04", "2"}, // image name with dashes: split at the LAST '-'
+		{"unknown-2", "unknown-2", ""},          // no such image: the whole name is the machine (legacy reading)
 	} {
-		image, index := parseMachineName(tc.in)
-		if image != tc.image || index != tc.index {
-			t.Errorf("parseMachineName(%q) = %q, %d; want %q, %d", tc.in, image, index, tc.image, tc.index)
+		image, suffix := parseMachineName(tc.in, isImage)
+		if image != tc.image || suffix != tc.suffix {
+			t.Errorf("parseMachineName(%q) = %q, %q; want %q, %q", tc.in, image, suffix, tc.image, tc.suffix)
 		}
 	}
 }

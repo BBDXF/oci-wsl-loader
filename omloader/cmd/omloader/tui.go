@@ -129,7 +129,7 @@ func runTUI(args []string, out, errw io.Writer) int {
 			bufio.NewReader(os.Stdin).ReadString('\n')
 		case tui.ResAttach:
 			_ = runBootWSLShell(shellAttachArgs(svc, res.Boot), out, errw)
-			if r, err := config.Load(svc.cfgPath, filepath.Join(svc.imageDir(res.Boot.Image), "image.yaml")); err == nil && isVMImage(r) && running(boot.SnapKey(res.Boot.Image, res.Boot.Index)) {
+			if r, err := config.Load(svc.cfgPath, filepath.Join(svc.imageDir(res.Boot.Image), "image.yaml")); err == nil && isVMImage(r) && running(boot.SnapKey(res.Boot.Image, res.Boot.Suffix)) {
 				fmt.Fprint(out, "\r\nPress Enter to return to the TUI... ") // the connection info of a running VM would flash by
 				bufio.NewReader(os.Stdin).ReadString('\n')
 			}
@@ -174,8 +174,8 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 	if req.Shell != "" {
 		args = append(args, "--shell", req.Shell)
 	}
-	if req.Index > 0 {
-		args = append(args, "--index", fmt.Sprint(req.Index)) // durable: the instance keeps its own snapshot tree <image>-N
+	if req.Suffix != "" {
+		args = append(args, "--instance", req.Suffix) // durable: the instance keeps its own snapshot tree <image>-<suffix>
 	}
 	var rc int
 	if inWSL() {
@@ -200,8 +200,8 @@ func tuiBoot(s *realSvc, req tui.BootRequest, out, errw io.Writer) int {
 // shellAttachArgs builds the `boot-wsl shell` argv for a ResAttach.
 func shellAttachArgs(s *realSvc, req tui.BootRequest) []string {
 	a := []string{"--image", req.Image}
-	if req.Index > 0 {
-		a = append(a, "--index", fmt.Sprint(req.Index))
+	if req.Suffix != "" {
+		a = append(a, "--instance", req.Suffix)
 	}
 	if s.cfgPath != "" {
 		a = append(a, "-c", s.cfgPath)
@@ -916,6 +916,20 @@ func (s *realSvc) Settings() ([]string, error) {
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// baseImages is the set of base image names (directories under imagesRoot):
+// the isImage predicate of snapmgr.SplitKey / parseMachineName.
+func (s *realSvc) baseImages() map[string]bool {
+	m := map[string]bool{}
+	if ents, err := os.ReadDir(s.imagesRoot); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				m[e.Name()] = true
+			}
+		}
+	}
+	return m
+}
+
 // RunningInstances implements tui.InstanceLister: the /proc scan of live
 // systemd-nspawn guests (the same source as `boot-wsl list`). The machined
 // registry cannot be used here: boot-wsl runs nspawn with --register=no
@@ -928,32 +942,33 @@ func (s *realSvc) RunningInstances() ([]tui.RunningInstance, error) {
 	if err != nil {
 		return nil, err
 	}
+	images := s.baseImages()
+	isImage := func(name string) bool { return images[name] }
 	var out []tui.RunningInstance
 	for _, g := range gs {
-		image, index := parseMachineName(g.machine)
-		out = append(out, tui.RunningInstance{Image: image, Index: index, LeaderPID: g.pid})
+		image, suffix := parseMachineName(g.machine, isImage)
+		out = append(out, tui.RunningInstance{Image: image, Suffix: suffix, LeaderPID: g.pid})
 	}
 	return out, nil
 }
 
-// KnownInstances implements tui.InstanceStore: parallel instances (index >= 1)
-// of image that have a snapshot tree on disk (<snapRoot>/<image>-N/tree.json).
-func (s *realSvc) KnownInstances(image string) []int {
+// KnownInstances implements tui.InstanceStore: the instance suffixes of an
+// image that have a snapshot tree on disk (<snap-root>/<image>-<suffix>/tree.json,
+// suffix != ""; the default instance's tree is <snap-root>/<image>).
+func (s *realSvc) KnownInstances(image string) []string {
+	images := s.baseImages()
 	ents, err := os.ReadDir(s.snapRoot)
 	if err != nil {
 		return nil
 	}
-	var out []int
+	var out []string
 	for _, e := range ents {
-		n, ok := strings.CutPrefix(e.Name(), image+"-")
-		if !ok || !e.IsDir() || !fileExists(filepath.Join(s.snapRoot, e.Name(), "tree.json")) {
+		if !e.IsDir() || !fileExists(filepath.Join(s.snapRoot, e.Name(), "tree.json")) {
 			continue
 		}
-		var idx int
-		if _, err := fmt.Sscanf(n, "%d", &idx); err != nil || idx < 1 || fmt.Sprint(idx) != n {
-			continue
+		if img, sfx, ok := snapmgr.SplitKey(e.Name(), func(name string) bool { return images[name] }); ok && img == image && sfx != "" {
+			out = append(out, sfx)
 		}
-		out = append(out, idx)
 	}
 	return out
 }
@@ -987,26 +1002,26 @@ func (s *realSvc) CleanupRemove(it tui.CleanItem, withData bool) error {
 var _ tui.Cleaner = (*realSvc)(nil)
 
 // Instances implements tui.InstanceInfoer: every instance of an image, running
-// or kept on disk, with snapshot-tree size and snapshots. Instance 0 (key = the
-// image name) is always listed, even before its first boot; N >= 1 only when it
-// exists or runs.
+// or kept on disk, with snapshot-tree size and snapshots. The default instance
+// (suffix "", key = the image name) is always listed, even before its first
+// boot; numbered and named ones only when they exist or run.
 func (s *realSvc) Instances(image string) []tui.InstanceRow {
-	idx := map[int]bool{0: true}
+	sfxs := map[string]bool{"": true}
 	for _, n := range s.KnownInstances(image) {
-		idx[n] = true
+		sfxs[n] = true
 	}
-	live := map[int]bool{}
+	live := map[string]bool{}
 	if ri, err := s.RunningInstances(); err == nil {
 		for _, x := range ri {
 			if x.Image == image {
-				idx[x.Index], live[x.Index] = true, true
+				sfxs[x.Suffix], live[x.Suffix] = true, true
 			}
 		}
 	}
 	var out []tui.InstanceRow
-	for n := range idx {
-		key := boot.SnapKey(image, n)
-		row := tui.InstanceRow{Index: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key)), Exists: fileExists(filepath.Join(s.snapRoot, key, "tree.json"))}
+	for n := range sfxs {
+		key := snapmgr.Key(image, n)
+		row := tui.InstanceRow{Suffix: n, Running: live[n] || running(key), Size: dirSize(filepath.Join(s.snapRoot, key)), Exists: fileExists(filepath.Join(s.snapRoot, key, "tree.json"))}
 		if v, ok := readVMInfo(key); ok && row.Running { // a running VM: how to reach its desktop
 			row.Note = vmNote(v)
 		}
@@ -1015,8 +1030,31 @@ func (s *realSvc) Instances(image string) []tui.InstanceRow {
 		}
 		out = append(out, row)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Index < out[j].Index })
+	sort.Slice(out, func(i, j int) bool { return suffixLess(out[i].Suffix, out[j].Suffix) })
 	return out
+}
+
+// suffixLess orders instance rows: the default instance first, then numbered
+// ones ascending, then named ones alphabetically.
+func suffixLess(a, b string) bool {
+	if a == "" {
+		return b != ""
+	}
+	if b == "" {
+		return false
+	}
+	na, ea := strconv.Atoi(a)
+	nb, eb := strconv.Atoi(b)
+	switch {
+	case ea == nil && eb == nil:
+		return na < nb
+	case ea == nil:
+		return true // numbers before names
+	case eb == nil:
+		return false
+	default:
+		return a < b
+	}
 }
 
 var _ tui.InstanceInfoer = (*realSvc)(nil)

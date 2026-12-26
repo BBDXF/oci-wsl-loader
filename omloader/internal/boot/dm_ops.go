@@ -316,7 +316,7 @@ func FlattenDM(r Runner, o DMOptions) (string, error) {
 	}
 	name := o.NewName
 	if name == "" {
-		name = o.Image + "-flat-" + o.Node
+		name = snapmgr.FlatName(o.Image, o.Node)
 	}
 	if !devRe.MatchString(name) {
 		return "", fmt.Errorf("invalid new image name %q", name)

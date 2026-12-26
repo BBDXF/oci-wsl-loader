@@ -49,6 +49,7 @@ wsl -d oci-wsl-loader    # 登录后直达 TUI
 |------|------|
 | **Enter** | 智能动作：实例在跑 → **附加**进 shell；多个在跑 → 弹选择器让你选；没在跑 → 正常启动 |
 | `e` | 启动临时（ephemeral）实例（退出丢弃改动） |
+| `n` | 新建实例（问实例名：留空 = 下一个空闲编号，或自定义名） |
 | `a` | 附加到运行中的实例（nsenter shell 进 guest） |
 | `o` / `→` | 打开该镜像的**快照视图**；有实例在跑时先弹选择器选哪个实例 |
 | `s` | 快照菜单（create / revert / delete / prune 等） |
@@ -93,7 +94,7 @@ TUI 之外的命令行快捷入口，适合脚本化 / 一条命令直达：
 ```bash
 # Shell 直达（最有用的入口）
 sudo omloader.bin shell ubuntu-wsl          # 别名 s
-sudo omloader.bin s ubuntu-wsl --index 1     # 指定实例
+sudo omloader.bin s ubuntu-wsl --instance dev  # 指定实例（编号或自定义名）
 
 # 启动 / 附加
 sudo omloader.bin boot-wsl --image alpine --accept-defaults &
@@ -108,9 +109,9 @@ sudo omloader.bin boot-wsl list
 
 ---
 
-## 并行运行多个系统
+## Instances（并行实例）
 
-WSL 是共享内核，多个系统可同时跑，各有独立挂载点与命名空间。用「镜像名 + 实例编号」区分每个运行中的系统。
+WSL 是共享内核，多个系统可同时跑，各有独立挂载点与命名空间。用「镜像名 + 实例后缀」区分每个运行中的系统：后缀可以是**空**（默认实例，就是镜像本身）、**数字**（自动分配的最小空闲号）或**自定义名**（字母数字，不含 `-`/`_`/`@`，≤24 字符）。每个实例有自己的快照树（`<snap-root>/<镜像>-<后缀>/`）、数据卷和主机名。
 
 ### 两个不同镜像
 
@@ -126,16 +127,28 @@ sudo omloader.bin boot-wsl --image ubuntu-wsl \
 ### 同一镜像多实例
 
 ```bash
-sudo omloader.bin boot-wsl --image ubuntu-wsl --index 1 --accept-defaults &
-sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --accept-defaults &
+sudo omloader.bin boot-wsl --image ubuntu-wsl --instance 1 --accept-defaults &
+sudo omloader.bin boot-wsl --image ubuntu-wsl --instance dev --accept-defaults &
+sudo omloader.bin shell ubuntu-wsl --instance dev     # 附加到具名实例
 ```
 
-- **`--index N`**：给实例唯一编号。挂载点 `…-N`、机器名 `<image>-N`、**快照树 `<snapRoot>/<image>-N`** 都独立。
+- **`--instance SFX`**：实例后缀。空 = 默认实例（就是镜像本身），数字 = 编号，或自定义名（字母数字，不含 `-`/`_`/`@`，≤24 字符）。挂载点 `…-<后缀>`、机器名 `<image>-<后缀>`、**快照树 `<snapRoot>/<image>-<后缀>`** 都独立。`-index N` 是旧的数字别名；`boot` / `boot-wsl` / `shell` / `snapshot` 都认 `--instance`。
 - **`--ephemeral`（可选）**：加它则实例退出时丢弃改动；**不加则持久**（改动保留）。各实例快照写层独立，互不损坏。
 - 每个实例都有自己独立的持久快照树，可各自管理、回滚、打快照。
 
+也可以先建好实例再启动（TUI 的 **`n`** 与此等价，会先问实例名，留空 = 下一个空闲编号）：
+
+```bash
+sudo omloader.bin instance create ubuntu-wsl          # 下一个空闲编号
+sudo omloader.bin instance create ubuntu-wsl dev      # 自定义名
+sudo omloader.bin instance list [--image ubuntu-wsl]  # 别名 ls
+sudo omloader.bin instance rm ubuntu-wsl dev [--with-data]   # 删快照树（--with-data 连数据卷）
+```
+
+默认实例就是镜像本身：删除用 `images rm`，`instance rm` 只删带后缀的实例。VM 实例的桌面端口：数字后缀即端口偏移（`localhost:6080+N`），具名实例按名字哈希到 1000+ 的偏移，避免撞号。
+
 > **最佳实践**：
-> - 日常多开直接用 TUI —— Images 列表 **Enter** → 实例在跑自动附加，选 "new instance" 自动开下一个空闲编号的实例。
+> - 日常多开直接用 TUI —— Images 列表 **Enter** → 实例在跑自动附加；**`n`** 新建实例（可起名）。
 > - 想确认跑着哪些实例：`omloader boot-wsl list`（列出机器名 + Leader PID）。
 > - 同一实例想开**多个 shell**：开 N 个终端各跑一次 `omloader shell <镜像>`，全部进同一个 guest，互不干扰。
 
@@ -167,7 +180,7 @@ sudo omloader.bin boot-wsl --image ubuntu-wsl --index 2 --accept-defaults &
 
 ```bash
 sudo omloader.bin shell ubuntu-wsl          # 实例在跑就附加，没跑就启动并停在里面
-sudo omloader.bin s ubuntu-wsl --index 1    # 指定实例
+sudo omloader.bin s ubuntu-wsl --instance 1    # 指定实例（编号或自定义名）
 sudo omloader.bin boot-wsl shell --image ubuntu-wsl   # 完整写法
 ```
 
@@ -179,7 +192,7 @@ sudo omloader.bin boot-wsl shell --image ubuntu-wsl   # 完整写法
 
 ## 快照与回滚
 
-快照模型：**base = 原始镜像（只读）→ current = 你的实时状态 → 快照 = 中间冻结点**。每个实例（index N）有独立快照树，管理方式与镜像本体相同。
+快照模型：**base = 原始镜像（只读）→ current = 你的实时状态 → 快照 = 中间冻结点**。每个实例（后缀 N 或自定义名）有独立快照树，管理方式与镜像本体相同。
 
 ```bash
 # 快照操作（在 loader 里、boot 前/后做，不是 guest 运行中打）
@@ -189,7 +202,7 @@ sudo omloader.bin snapshot create ubuntu-wsl-2 my-checkpoint --root <snaproot>
 sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 ```
 
-- **实例的快照树 key 就是 `<镜像>-<index>`**：`snapshot list ubuntu-wsl-2` 直接管实例 2 的快照。
+- **实例的快照树 key 就是 `<镜像>-<后缀>`**：`snapshot list ubuntu-wsl-2` 直接管实例 2 的快照；也可用 `snapshot list ubuntu-wsl-2 --instance 2` 或 `snapshot --instance <后缀> <op> <镜像>` 的写法。
 - 回滚 = 删 COW 层，几秒还原。
 - 快照操作要求该实例**已退出**（引用计数锁会拒绝运行中的实例）。
 
@@ -204,7 +217,7 @@ sudo omloader.bin snapshot revert ubuntu-wsl-2 my-checkpoint
 Pull 界面的目录里 `kind=vm` 的条目是 LXD 虚拟机镜像（有的带完整桌面）。拉取后得到 `lxd-vm` 类型镜像，用 QEMU/KVM 在 WSL 里跑（嵌套虚拟化，需 `%USERPROFILE%\.wslconfig` 里 `[wsl2] nestedVirtualization=true`，改完 `wsl --shutdown`）。
 
 - **启动**：Images 列表里选 VM 镜像的实例（或 base 行 Enter 新建实例），和容器一样。串口控制台留在当前终端，`Ctrl-A X` 关机。
-- **首次启动向导**：VM 镜像第一次启动前和容器一样弹出向导（主机名、时区、语言、键盘、用户名、密码，以及 VM 专有的 **memory**（默认 2G）、**cpus**（auto = min(4, 主机核数) 或数字）、**display**（**window** 默认 / vnc / spice / none；window = 在 Windows 桌面上弹出 QEMU 窗口，通过 WSLg 显示，同时仍开 VNC 和浏览器页面；WSLg 不可用或 QEMU 没有 SDL 模块时自动回退到 vnc 并提示；窗口按 `Ctrl+Alt+G` 释放鼠标；没有 GPU，仍是软件渲染）、**disk**（虚拟根磁盘大小，默认 20G，`keep` = 镜像自带大小），都有默认值，直接回车即可；image.yaml 的 `vm:` 块会作为这几项的预填值）。这些设置通过 cloud-init 的 NoCloud 数据源交给 guest：配置写成一块标签为 `CIDATA` 的小 FAT 盘（QEMU 用目录直接生成），连同 DHCP 网络配置一起挂给 guest，cloud-init 在网络起来之前就能读到；这样没有自带网络配置的镜像（如 LXD 的 Ubuntu 镜像）也能应用主机名和账户。**只对带 cloud-init 的镜像有效**（Ubuntu/Debian/Fedora 等的 cloud 变体）；不带 cloud-init 的镜像（如 Alpine default）会忽略这些设置。并行实例的主机名自动加 `-N`；根密码和 `guest_defaults.users` 里其他账户也一并创建。
+- **首次启动向导**：VM 镜像第一次启动前和容器一样弹出向导（主机名、时区、语言、键盘、用户名、密码，以及 VM 专有的 **memory**（默认 2G）、**cpus**（auto = min(4, 主机核数) 或数字）、**display**（**window** 默认 / vnc / spice / none；window = 在 Windows 桌面上弹出 QEMU 窗口，通过 WSLg 显示，同时仍开 VNC 和浏览器页面；WSLg 不可用或 QEMU 没有 SDL 模块时自动回退到 vnc 并提示；窗口按 `Ctrl+Alt+G` 释放鼠标；没有 GPU，仍是软件渲染）、**disk**（虚拟根磁盘大小，默认 20G，`keep` = 镜像自带大小），都有默认值，直接回车即可；image.yaml 的 `vm:` 块会作为这几项的预填值）。这些设置通过 cloud-init 的 NoCloud 数据源交给 guest：配置写成一块标签为 `CIDATA` 的小 FAT 盘（QEMU 用目录直接生成），连同 DHCP 网络配置一起挂给 guest，cloud-init 在网络起来之前就能读到；这样没有自带网络配置的镜像（如 LXD 的 Ubuntu 镜像）也能应用主机名和账户。**只对带 cloud-init 的镜像有效**（Ubuntu/Debian/Fedora 等的 cloud 变体）；不带 cloud-init 的镜像（如 Alpine default）会忽略这些设置。并行实例的主机名自动加 `-<实例后缀>`（数字或自定义名）；根密码和 `guest_defaults.users` 里其他账户也一并创建。
 - **桌面密码**：VNC / noVNC / SPICE 统一使用向导里的账户密码（默认 `Oci123`，来自 `guest_defaults`），未设置密码则无密码。noVNC 页面自动带上密码，直接打开即可；VNC 客户端需要输入。该密码是公开默认值，不要用于敏感环境，请在向导里改掉。
 - **桌面**：启动时打印地址。**浏览器打开 `http://localhost:6080/`**（并行实例依次 +1）即可，无需装客户端；也可用任意 VNC 客户端连 `localhost:5900`；guest 里装 xrdp 后用 `mstsc` 连 `localhost:13389`；ssh 在 `localhost:2222`。选中运行中的 VM 实例行，底部会显示这些地址。
 - **快照**：和其他镜像一样的快照树（`o` 打开）；VM 的快照是 qcow2 backing 链，创建/回滚/删除叶子都支持。带子节点的快照暂不支持合并删除。
@@ -234,7 +247,7 @@ Pull 界面的目录里 `kind=vm` 的条目是 LXD 虚拟机镜像（有的带�
 | 数据卷 | `/omloader/data` | `--data-root DIR` |
 | 拉取缓存 | `/omloader/cache` | `cache.path` |
 
-- 快照树按 `image[: "-"+index]` 组织：实例 N 的快照在 `<snap-root>/<镜像>-N/`，与镜像本体（index 0）分开。
+- 快照树按 `image[: "-"+实例后缀]` 组织：实例的快照在 `<snap-root>/<镜像>-<后缀>/`，与默认实例（镜像本身，`<snap-root>/<镜像>/`）分开。
 - 全局配置在 `omloader.yaml`，用 `-c <file>` 显式传入；未提供时用编译进引擎的内置默认（`configs/defaults.yaml`）。
 
 ---
@@ -264,7 +277,7 @@ sudo omloader.bin boot-wsl list    # 列出在跑的 guest 及实例号，方便
 
 ## 最佳实践速查
 
-1. **日常多开用 TUI**：Enter 附加 / 选 "new instance" 自动开新实例；不用记命令行。
+1. **日常多开用 TUI**：Enter 附加 / `n` 新建实例（可起名）；不用记命令行。
 2. **进 guest 用 `shell`**：`omloader s <镜像>` 一条命令，附加优先、无则启动。
 3. **网络默认 `host`**：最省事、互通；需要隔离再换 `veth`/`none`。
 4. **改动前打快照**：给实例打 `my-checkpoint`，出问题 `revert` 秒回。

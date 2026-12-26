@@ -4,13 +4,16 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
+
+	"omloader/internal/snapmgr"
 )
 
 // bootNow ends the TUI with a boot request; there is no confirmation (the key bar says what Enter does).
 // snapshot is "current", a snapshot label or "base"; ephemeral boots discard their changes.
 func (m *Model) bootNow(image, snapshot string, eph bool) {
-	m.bootNowIndex(image, 0, snapshot, eph)
+	m.bootNowSuffix(image, "", snapshot, eph)
 }
 
 // bootOrAttach is the primary Enter action for an image: attach to a running
@@ -20,21 +23,21 @@ func (m *Model) bootOrAttach(image string) {
 	running := m.runningOfImage(image)
 	switch len(running) {
 	case 0:
-		m.bootNow(image, "current", false) // fresh index-0 boot (current behavior)
+		m.bootNow(image, "current", false) // fresh default-instance boot (current behavior)
 	case 1:
-		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Index: running[0].Index}}, true
+		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Suffix: running[0].Suffix}}, true
 	default:
 		// N>1: chooser.
 		items := make([]string, 0, len(running)+1)
 		for _, x := range running {
-			items = append(items, fmt.Sprintf("attach instance #%d", x.Index))
+			items = append(items, fmt.Sprintf("attach instance %s", instDisplayName(x.Suffix)))
 		}
 		items = append(items, "new instance", L.Cancel)
 		m.menu("Select an instance of "+image, items, func(i int) {
 			if i >= 0 && i < len(running) {
-				m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Index: running[i].Index}}, true
+				m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: image, Suffix: running[i].Suffix}}, true
 			} else if i == len(running) {
-				m.newInstance(image, running)
+				m.newInstance(image)
 			}
 		})
 	}
@@ -60,36 +63,46 @@ func (m *Model) runningOfImage(image string) []RunningInstance {
 	return running
 }
 
-// newInstance boots a new instance of the image at the lowest unused index: #0
-// while the image has never been booted, then #1, #2, ... (own filesystem layer,
-// own durable snapshot tree, hostname <image>-N).
-func (m *Model) newInstance(image string, _ []RunningInstance) {
-	used := map[int]bool{}
-	for _, in := range m.inst[image] {
-		used[in.Index] = in.Exists || in.Running
+// newInstance opens the new-instance form: an optional name (blank = the next
+// free number). Each instance gets its own filesystem layer, durable snapshot
+// tree and hostname (snapmgr.Key rules: <image>, <image>-N or <image>-<name>).
+func (m *Model) newInstance(image string) {
+	used := m.usedSuffixes(image)
+	next := snapmgr.NextSuffix(used)
+	if next == "" && !m.instMode(image) {
+		next = "1" // no instance rows (legacy): the image row is instance 0
+		for used[next] {
+			next = strconv.Itoa(mustAtoi(next) + 1)
+		}
 	}
-	for _, x := range m.runningOfImage(image) {
-		used[x.Index] = true
-	}
-	next := 0
-	if !m.instMode(image) {
-		next = 1 // no instance rows (legacy): the image row is instance 0
-	}
-	for used[next] {
-		next++
-	}
-	m.bootNowIndex(image, next, "current", false)
+	m.form(L.NewInstanceTitle, []string{L.NewInstanceHelp}, []string{L.NewInstanceName}, []string{""}, func(v []string) {
+		sfx := strings.TrimSpace(v[0])
+		if sfx == "" {
+			sfx = next
+		}
+		if err := m.checkInstanceName(image, sfx); err != nil {
+			m.message(L.Warning, true, err.Error())
+			return
+		}
+		m.bootNowSuffix(image, sfx, "current", false)
+	})
 }
 
-// bootNowIndex is bootNow with an explicit parallel-instance index.
-func (m *Model) bootNowIndex(image string, index int, snapshot string, eph bool) {
-	if m.initGate(image, initNotice, func() { m.bootNowIndex(image, index, snapshot, eph) }) {
+// mustAtoi parses a suffix produced by this package (always a valid number here).
+func mustAtoi(s string) int {
+	n, _ := strconv.Atoi(s)
+	return n
+}
+
+// bootNowSuffix is bootNow with an explicit instance suffix.
+func (m *Model) bootNowSuffix(image, suffix, snapshot string, eph bool) {
+	if m.initGate(image, initNotice, func() { m.bootNowSuffix(image, suffix, snapshot, eph) }) {
 		return
 	}
 	if lb, ok := m.Svc.(LastBooter); ok && m.prefs().RememberLast {
 		lb.RememberBoot(image, snapshot, eph)
 	}
-	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph, Index: index}}, true
+	m.res, m.done = Result{Kind: ResBoot, Boot: BootRequest{Image: image, Snapshot: snapshot, Ephemeral: eph, Suffix: suffix}}, true
 }
 
 // shellInto asks the caller to open a shell in the selected (running) instance.
@@ -104,7 +117,7 @@ func (m *Model) shellInto() {
 		if ri, err := lis.RunningInstances(); err == nil {
 			for _, x := range ri {
 				if x.Image == img.Name {
-					m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img.Name, Index: x.Index}}, true
+					m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img.Name, Suffix: x.Suffix}}, true
 					return
 				}
 			}

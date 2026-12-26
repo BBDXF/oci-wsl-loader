@@ -8,6 +8,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"omloader/internal/snapmgr"
 	"omloader/internal/snapshot"
 )
 
@@ -80,7 +81,7 @@ func FlattenOverlay(r Runner, o FlattenOptions) (string, error) {
 	}
 	name := o.NewName
 	if name == "" {
-		name = o.Image + "-flat-" + o.Node
+		name = snapmgr.FlatName(o.Image, o.Node)
 	}
 	if !devRe.MatchString(name) {
 		return "", fmt.Errorf("invalid new image name %q", name)

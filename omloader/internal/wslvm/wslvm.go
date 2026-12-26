@@ -43,8 +43,11 @@ func PortsFor(index int) Ports {
 
 // Config describes one VM run.
 type Config struct {
-	Name     string // instance key (<image> or <image>-N)
-	Index    int
+	Name  string // instance key (<image> or <image>-<suffix>)
+	Index int    // numeric port index (PortsFor); named instances hash above 999
+	// Suffix is the instance suffix the Index was derived from ("" default,
+	// "N" numbered, or a custom name); the banner shows it for named instances.
+	Suffix   string
 	Disk     string // the live qcow2 layer
 	Vars     string // writable copy of the UEFI variable store
 	MemMiB   int
@@ -155,7 +158,11 @@ func (c Config) Args() ([]string, error) {
 func (c Config) Banner() string {
 	p := PortsFor(c.Index)
 	var b strings.Builder
-	fmt.Fprintf(&b, "omloader: VM %s (instance #%d) starting under QEMU/KVM — %d MiB, %d CPU(s)\n", c.Name, c.Index, orInt(c.MemMiB, DefaultMemMiB), orInt(c.CPUs, 1))
+	tag := "#" + strconv.Itoa(c.Index)
+	if c.Suffix != "" {
+		tag = c.Suffix // named instances have no port number to show
+	}
+	fmt.Fprintf(&b, "omloader: VM %s (instance %s) starting under QEMU/KVM — %d MiB, %d CPU(s)\n", c.Name, tag, orInt(c.MemMiB, DefaultMemMiB), orInt(c.CPUs, 1))
 	switch c.Display {
 	case DisplayWindow:
 		fmt.Fprintf(&b, "  desktop window          : opens on your Windows desktop (WSLg); Ctrl+Alt+G releases the mouse\n")

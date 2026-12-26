@@ -6,6 +6,8 @@ import (
 	"io"
 	"sort"
 	"strings"
+
+	"omloader/internal/snapmgr"
 )
 
 // Update handles one key.
@@ -262,8 +264,7 @@ func (m *Model) imagesKey(k Key, act string) {
 		}
 	case k.Rune == 'n' && k.Name == "":
 		if len(m.images) > 0 {
-			name := m.images[m.isel].Name
-			m.newInstance(name, m.runningOfImage(name)) // parallel instance: own filesystem layer and hostname
+			m.newInstance(m.images[m.isel].Name) // own filesystem layer, snapshot tree and hostname
 		}
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		m.imageMenu()
@@ -595,7 +596,7 @@ func (m *Model) flattenForm(row TreeRow) {
 		return
 	}
 	m.form(L.FlattenTitle+" "+label, []string{"Creates a new image with the snapshot merged into the base (needs root; may take a while)."},
-		[]string{L.FieldName}, []string{m.image + "-flat-" + label}, func(v []string) {
+		[]string{L.FieldName}, []string{snapmgr.FlatName(m.image, label)}, func(v []string) {
 			name, img := strings.TrimSpace(v[0]), m.image
 			m.startOp("flatten "+img+"@"+label+" -> "+name, func(ctx context.Context, w io.Writer) error {
 				return m.Svc.Flatten(ctx, img, label, name, w)

@@ -15,6 +15,7 @@ import (
 	"omloader/internal/config"
 	"omloader/internal/imgimport"
 	"omloader/internal/kvm"
+	"omloader/internal/snapmgr"
 )
 
 const usage = `usage:
@@ -22,15 +23,15 @@ const usage = `usage:
   omloader config validate [-c omloader.yaml] [-i image.yaml]
   omloader config show --resolved [-c omloader.yaml] [-i image.yaml]
   omloader config get [-c omloader.yaml] KEY   (print one resolved value, e.g. boot.default_image; for scripts)
-  omloader boot --image NAME [--accept-defaults] [--snapshot current|base|LABEL] [--ephemeral] [-c global.yaml]
+  omloader boot --image NAME [--accept-defaults] [--snapshot current|base|LABEL] [--ephemeral] [--instance SFX] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--dry-run] [--no-kexec] [--exec-cmd-log FILE]
             [--force] [--ro] [--no-inject] [--data-root DIR] [--shell auto|image|busybox]
-  omloader boot-wsl --image NAME [--snapshot current|base|LABEL] [--ephemeral] [--ro] [-c global.yaml]
+  omloader boot-wsl --image NAME [--snapshot current|base|LABEL] [--ephemeral] [--ro] [--instance SFX] [-c global.yaml]
             [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--dry-run] [--root] [--network] [--boot]
-            (WSL2: mount the read-only base + overlayfs COW via systemd-nspawn on the shared WSL kernel)
-  omloader boot-wsl shell --image NAME [--index N] [--user U]   (shell into a running guest, or boot it; like 'wsl -d'; attaches as runtime.autologin_user)
+            (WSL2: mount the read-only base + overlayfs COW via systemd-nspawn on the shared WSL kernel; --instance: parallel instance, own snapshot tree)
+  omloader boot-wsl shell --image NAME [--instance SFX] [--user U]   (shell into a running guest, or boot it; like 'wsl -d'; attaches as runtime.autologin_user)
   omloader boot-wsl list                              (list running guests)
-  omloader shell <image> [--index N]                 (one-shot shell into a guest; same as 'boot-wsl shell'; alias 's')
+  omloader shell <image> [--instance SFX]            (one-shot shell into a guest; same as 'boot-wsl shell'; alias 's')
   omloader doctor                                     (WSL boot host health check)
   omloader tui [-c omloader.yaml] [--images-root DIR] [--snap-root DIR] [--data-root DIR] [--ascii]   (interactive terminal UI; docs/tui.md)
   omloader guest-assemble --plan /omloader/plan.json   (runs inside the guest initramfs)
@@ -69,7 +70,7 @@ func run(args []string, out, errw io.Writer) int {
 	if len(args) >= 1 && (args[0] == "version" || args[0] == "--version") {
 		return runVersion(args[1:], out, errw)
 	}
-	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "boot-wsl" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd" && args[0] != "doctor") {
+	if len(args) < 1 || (len(args) < 2 && args[0] != "boot" && args[0] != "boot-wsl" && args[0] != "payload" && args[0] != "guest-assemble" && args[0] != "snapshot" && args[0] != "tui" && args[0] != "kvm" && args[0] != "devd" && args[0] != "doctor" && args[0] != "instance") {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
@@ -94,7 +95,7 @@ func run(args []string, out, errw io.Writer) int {
 	if args[0] == "boot-wsl" && len(args) > 1 && args[1] == "list" {
 		return runBootWSLList(out, errw)
 	}
-	// `omloader shell <image> [--index N]` (alias `s`) is the WSL-terminal-style
+	// `omloader shell <image> [--instance SFX]` (alias `s`) is the WSL-terminal-style
 	// one-shot entry into a guest shell: attach to the running instance, or boot
 	// it and hold the interactive session (same path as `boot-wsl shell`).
 	if args[0] == "shell" || args[0] == "s" {
@@ -162,6 +163,7 @@ func runBoot(args []string, out, errw io.Writer) int {
 	noInj := fs.Bool("no-inject", false, "do not append the guest-assemble initrd")
 	acceptDefaults := fs.Bool("accept-defaults", false, "apply the prefilled first-boot init (time zone, hostname, ...) without asking (also: omloader.init=accept, guest.init: accept-defaults)")
 	shell := fs.String("shell", "", "console shell for this boot: auto | image | busybox (overrides runtime.shell; default: the omloader.shell= kernel flag)")
+	instance := instanceFlags(fs, errw)
 	if pos, err := parse(fs, args); err != nil || len(pos) > 0 {
 		return 1
 	}
@@ -173,6 +175,10 @@ func runBoot(args []string, out, errw io.Writer) int {
 	}
 	if *image == "" || strings.ContainsAny(*image, "/\\") || *image == ".." {
 		return fail(fmt.Errorf("--image NAME required (no path separators)"))
+	}
+	suffix := instance()
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return fail(err)
 	}
 	if *expOCI {
 		os.Setenv("OML_EXPERIMENTAL", "oci")
@@ -193,6 +199,9 @@ func runBoot(args []string, out, errw io.Writer) int {
 		return fail(err)
 	}
 	if res.Image.Type == "kvm-vm" {
+		if suffix != "" {
+			return fail(fmt.Errorf("kvm-vm images have no instances yet (--instance %s of %s): use a container image, or boot-wsl", suffix, *image))
+		}
 		return kvm.RunBoot(kvm.BootArgs{Image: *image, Snapshot: *snap, Ephemeral: *eph, DryRun: *dry, RO: *ro, ConfigPath: *cfg, ImagesRoot: *ir, SnapRoot: *sr, ImageCfg: res.Image}, out, errw)
 	}
 	ini, skipInit, err := boot.ResolveInit(&res.Config, boot.ImageHints{Templates: res.Image.LXDTemplates}, *image, dir,
@@ -200,7 +209,7 @@ func runBoot(args []string, out, errw io.Writer) int {
 	if err != nil {
 		return fail(err)
 	}
-	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates}, Image: *image, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
+	o := boot.Options{Init: ini, SkipInit: skipInit, Hints: boot.ImageHints{Templates: res.Image.LXDTemplates}, Image: *image, Instance: suffix, Snapshot: *snap, ImagesRoot: *ir, SnapRoot: *sr,
 		Shell: *shell, DryRun: *dry, NoKexec: *nok, Ephemeral: *eph, RO: *ro, NoInject: *noInj, DataRoot: *dataRoot, Global: *cfg, Out: out, Warn: errw}
 	plan, err := boot.BuildPlan(o, res, dir)
 	if err != nil {

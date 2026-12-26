@@ -83,12 +83,12 @@ func TestVMSettingsDefaults(t *testing.T) {
 }
 
 // TestVMSeedAndPassword: the wizard values become the cloud-init seed (kept fields stay the image's own), the
-// instance's hostname scales with the index, and the desktop password is the wizard's account password.
+// instance's hostname scales with the instance suffix, and the desktop password is the wizard's account password.
 func TestVMSeedAndPassword(t *testing.T) {
 	res := &config.Resolved{Image: &config.Image{Name: "vm"}}
 	res.Config.GuestDefaults = config.GuestDefaults{RootPassword: "Root1", Users: []config.User{{Name: "oci", Password: "Oci123", Sudo: true}, {Name: "dev", Password: "Dev1", SSHKeys: []string{"ssh-ed25519 K"}}}}
 	ini := &boot.InitState{Timezone: "UTC", Hostname: "vm", Locale: "en_US.UTF-8", Keymap: "de", User: "me", Password: "Secret1", Keep: []string{boot.FLocale}}
-	s := vmSeed(res, ini, "vm", 2, "vm-2")
+	s := vmSeed(res, ini, "vm", "2", "vm-2")
 	if s.Hostname != "vm-2" || s.Timezone != "UTC" || s.Keymap != "de" || s.Locale != "" {
 		t.Fatalf("fields (locale kept, hostname scaled per instance): %+v", s)
 	}
@@ -97,6 +97,9 @@ func TestVMSeedAndPassword(t *testing.T) {
 	}
 	if !strings.HasPrefix(s.InstanceID, "vm-2-") {
 		t.Fatal(s.InstanceID)
+	}
+	if s2 := vmSeed(res, ini, "vm", "web", "vm-web"); s2.Hostname != "vm-web" {
+		t.Fatalf("named instance hostname: %+v", s2)
 	}
 	if vmPassword(res, ini) != "Secret1" || vmPassword(res, nil) != "Oci123" {
 		t.Fatalf("desktop password: %q / %q", vmPassword(res, ini), vmPassword(res, nil))
@@ -136,5 +139,22 @@ func TestVMDiskSize(t *testing.T) {
 	}
 	if vmDiskBytes(res, &boot.InitState{VMDisk: "64G"}) != 64<<30 || vmDiskBytes(res, &boot.InitState{VMDisk: "keep"}) != 0 {
 		t.Fatal("the wizard's choice wins; keep = the image's own size")
+	}
+}
+
+func TestVMPortIndex(t *testing.T) {
+	if vmPortIndex("") != 0 || vmPortIndex("1") != 1 || vmPortIndex("42") != 42 {
+		t.Fatal("numbered suffixes are the port index")
+	}
+	if vmPortIndex("02") == 2 {
+		t.Fatal("a leading zero is not canonical: it hashes")
+	}
+	for i := 0; i < 100; i++ { // named instances hash above the numbered slots
+		if n := vmPortIndex("web"); n < 1000 || n > 1999 {
+			t.Fatalf("named port index %d", n)
+		}
+		if n := vmPortIndex("web"); n != vmPortIndex("web") {
+			t.Fatal("not stable")
+		}
 	}
 }

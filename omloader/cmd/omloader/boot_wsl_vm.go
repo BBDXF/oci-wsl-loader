@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"os"
 	"os/exec"
@@ -63,6 +64,22 @@ func readVMInfo(key string) (vmInfo, bool) {
 	}
 	var v vmInfo
 	return v, json.Unmarshal(b, &v) == nil
+}
+
+// vmPortIndex derives the numeric port index of an instance (wslvm.PortsFor):
+// the default instance is 0, a numbered suffix is the number itself, a named
+// one hashes into 1000..1999 so its ports never collide with the numbered
+// slots' (0..999).
+func vmPortIndex(suffix string) int {
+	if suffix == "" {
+		return 0
+	}
+	if n, err := strconv.Atoi(suffix); err == nil && strconv.Itoa(n) == suffix && n >= 0 && n < 1000 {
+		return n
+	}
+	h := fnv.New32a()
+	h.Write([]byte(suffix))
+	return 1000 + int(h.Sum32()%1000)
 }
 
 // vmDiskBytes is the virtual root disk size to give the first layer: the wizard's choice, else the configured default
@@ -193,7 +210,7 @@ type vmBoot struct {
 	res      *config.Resolved
 	imageDir string
 	image    string
-	index    int
+	suffix   string // instance suffix ("" default instance, "N" numbered, or a name)
 	snap     string
 	eph, dry bool
 	accept   bool // apply the first-boot defaults without asking
@@ -219,19 +236,19 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		}
 		f.Close()
 	}
-	// instance slot: same rule as containers (default index = first free slot)
-	if instanceBusy(instanceRoot(b.image, b.index)) {
-		if b.index != 0 {
-			return fail(fmt.Errorf("instance %d of %s is already running; pass a free --index N", b.index, b.image))
+	// instance slot: same rule as containers (default suffix = first free slot)
+	if instanceBusy(instanceRoot(b.image, b.suffix)) {
+		if b.suffix != "" {
+			return fail(fmt.Errorf("instance %s of %s is already running; pass a free --instance NAME", b.suffix, b.image))
 		}
 		n := 1
-		for instanceBusy(instanceRoot(b.image, n)) {
+		for instanceBusy(instanceRoot(b.image, strconv.Itoa(n))) {
 			n++
 		}
 		fmt.Fprintf(errw, "note: %s instance 0 is already running; booting parallel instance %d\n", b.image, n)
-		b.index = n
+		b.suffix = strconv.Itoa(n)
 	}
-	key := boot.SnapKey(b.image, b.index)
+	key := snapmgr.Key(b.image, b.suffix)
 	st, err := snapmgr.Open(b.snapRoot, key, true)
 	if err != nil {
 		return fail(err)
@@ -252,7 +269,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 	}
 	var seed *wslvm.Seed
 	if ini != nil && !skipInit {
-		seed = vmSeed(b.res, ini, b.image, b.index, key)
+		seed = vmSeed(b.res, ini, b.image, b.suffix, key)
 	}
 	st.DiskSize = vmDiskBytes(b.res, ini)
 	id, err := planVMLayer(st, b.snap, b.eph, !b.dry)
@@ -271,7 +288,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 			display = wslvm.DisplayVNC
 		}
 	}
-	cfg := wslvm.Config{Name: key, Index: b.index, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
+	cfg := wslvm.Config{Name: key, Index: vmPortIndex(b.suffix), Suffix: b.suffix, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
 		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}
 	if seed != nil {
 		cfg.SeedDir = filepath.Join(vmRunDir(key), "cidata") // written below, before QEMU starts
@@ -326,7 +343,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		os.RemoveAll(vmRunDir(key))
 	}()
 
-	p := wslvm.PortsFor(b.index)
+	p := wslvm.PortsFor(cfg.Index)
 	info := vmInfo{Key: key, Display: display, SSH: fmt.Sprintf("localhost:%d", p.SSH), RDP: fmt.Sprintf("localhost:%d", p.RDP), Pass: pass}
 	if seed != nil {
 		if err := seed.WriteDir(cfg.SeedDir); err != nil {
@@ -382,7 +399,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 }
 
 // vmSeed turns the first-boot init (wizard values over the config defaults) into the cloud-init seed of the guest.
-func vmSeed(res *config.Resolved, ini *boot.InitState, image string, index int, key string) *wslvm.Seed {
+func vmSeed(res *config.Resolved, ini *boot.InitState, image, suffix, key string) *wslvm.Seed {
 	keep := func(k string) bool {
 		for _, x := range ini.Keep {
 			if x == k {
@@ -394,7 +411,7 @@ func vmSeed(res *config.Resolved, ini *boot.InitState, image string, index int, 
 	s := &wslvm.Seed{InstanceID: key + "-" + ini.Hash()[:8]}
 	// The hostname is always set, even when the wizard row was left on what "the image provides": for an LXD VM image that is a
 	// template LXD fills in, which plain QEMU never does (the guest would keep its build-time name or fall back to "localhost").
-	s.Hostname = boot.ScaleInitHostname(ini.Hostname, image, index)
+	s.Hostname = boot.ScaleInitHostname(ini.Hostname, image, suffix)
 	if !keep(boot.FTimezone) {
 		s.Timezone = ini.Timezone
 	}

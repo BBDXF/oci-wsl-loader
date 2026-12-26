@@ -137,8 +137,8 @@ type LocalImporter interface {
 // RunningInstance is one currently-booted guest (from the host's /proc scan of
 // live nspawn processes — see the InstanceLister implementors).
 type RunningInstance struct {
-	Image     string // image name (machine name minus the instance index suffix, if any)
-	Index     int    // instance index (0 for single instance)
+	Image     string // image name (machine name minus the instance suffix, if any)
+	Suffix    string // instance suffix: "" the default instance, "N" numbered, or a name
 	LeaderPID string
 }
 
@@ -160,11 +160,12 @@ type Cleaner interface {
 	CleanupRemove(it CleanItem, withData bool) error
 }
 
-// InstanceRow is one parallel instance (index >= 1) of an image, shown under the
-// image on the Images list.
+// InstanceRow is one instance of an image, shown under the image on the Images
+// list: the default instance (suffix "", shown #0), numbered ones (<image>-N)
+// and custom-named ones (<image>-<name>).
 type InstanceRow struct {
-	Index   int  // 0 = the image's first instance (key <image>), N = <image>-N
-	Exists  bool // has a snapshot tree on disk (booted at least once)
+	Suffix  string // "" = the default instance (key <image>), "N" = <image>-N, or a name
+	Exists  bool   // has a snapshot tree on disk (booted at least once)
 	Running bool
 	Size    int64  // bytes of its snapshot tree / write layers
 	Snaps   int    // snapshots in its tree
@@ -177,11 +178,11 @@ type InstanceInfoer interface {
 	Instances(image string) []InstanceRow
 }
 
-// InstanceStore is the optional capability to list the parallel instances an
+// InstanceStore is the optional capability to list the instance suffixes an
 // image already has on disk (each with its own durable snapshot tree), whether
 // or not they are running right now.
 type InstanceStore interface {
-	KnownInstances(image string) []int
+	KnownInstances(image string) []string
 }
 
 // InstanceLister is the optional capability to list currently-running guests.
@@ -195,7 +196,7 @@ type BootRequest struct {
 	Ephemeral       bool
 	Shell           string // "busybox": boot with the injected busybox console shell for this boot only (omloader boot --shell)
 	Flags           string // auto-boot only: boot.extra_cmdline_flags (poweroff_on_fail=1, experimental=oci)
-	Index           int    // parallel-instance index for ResAttach
+	Suffix          string // instance suffix for ResBoot/ResAttach: "" the default instance, "N" numbered, or a name
 }
 
 // ResultKind is how the model ended.

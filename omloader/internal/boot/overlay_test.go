@@ -324,19 +324,20 @@ func TestOCIGatedWhenSwitchedOff(t *testing.T) {
 func TestOverlayHostnameInstanceScaled(t *testing.T) {
 	for _, tc := range []struct {
 		name string
-		idx  int
+		sfx  string
 		init *InitState
 		want string
 	}{
-		{"slot0", 0, nil, "c\n"},
-		{"slot1", 1, nil, "c-1\n"},
-		{"slot1-init-template-default", 1, &InitState{Hostname: "c"}, "c-1\n"},
-		{"slot1-init-literal", 1, &InitState{Hostname: "mybox"}, "mybox\n"},
+		{"slot0", "", nil, "c\n"},
+		{"slot1", "1", nil, "c-1\n"},
+		{"slot1-init-template-default", "1", &InitState{Hostname: "c"}, "c-1\n"},
+		{"slot1-init-literal", "1", &InitState{Hostname: "mybox"}, "mybox\n"},
+		{"named", "web", nil, "c-web\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := osetup(t, nil, "")
 			systemdRoot(f.o.NewRoot)
-			f.o.Index = tc.idx
+			f.o.Instance = tc.sfx
 			f.o.Init = tc.init
 			p, err := BuildPlan(f.o, f.res, f.img)
 			if err != nil {

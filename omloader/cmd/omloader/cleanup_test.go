@@ -43,7 +43,7 @@ func TestCleanupListAndRemove(t *testing.T) {
 	if e := by["image:good"]; len(e.Deps) != 2 {
 		t.Fatalf("good deps: %+v", e)
 	}
-	if e, ok := by["instance:good-2"]; !ok || e.Image != "good" || e.Index != 2 {
+	if e, ok := by["instance:good-2"]; !ok || e.Image != "good" || e.Suffix != "2" {
 		t.Fatalf("instance: %+v", e)
 	}
 	if _, ok := by["orphan:gone-1"]; !ok {
@@ -60,11 +60,11 @@ func TestCleanupListAndRemove(t *testing.T) {
 	if err := c.removeImage("good", false); err == nil || !strings.Contains(err.Error(), "--with-data") {
 		t.Fatalf("must refuse: %v", err)
 	}
-	if err := c.removeInstance("good", 2); err != nil {
+	if err := c.removeInstance("good", "2", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := c.removeInstance("good", 0); err == nil {
-		t.Fatal("instance 0 is the image")
+	if err := c.removeInstance("good", "", false); err == nil {
+		t.Fatal("the default instance is the image itself")
 	}
 	if err := c.removeSnapDir("gone-1"); err != nil {
 		t.Fatal(err)

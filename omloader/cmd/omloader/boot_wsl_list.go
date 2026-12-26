@@ -6,8 +6,9 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
+
+	"omloader/internal/snapmgr"
 )
 
 // nspawnGuest is one live systemd-nspawn guest: its machine name (the rootfs
@@ -59,16 +60,21 @@ func scanNspawnGuests(procDir string) ([]nspawnGuest, error) {
 	return rows, nil
 }
 
-// parseMachineName splits a machine name ("<image>", or "<image>-<index>" for
-// a parallel instance) into the image name and the instance index. A trailing
-// segment that is not a number is part of the image name (my-img -> "my-img").
-func parseMachineName(machine string) (image string, index int) {
-	if i := strings.LastIndexByte(machine, '-'); i > 0 {
-		if n, err := strconv.Atoi(machine[i+1:]); err == nil {
-			return machine[:i], n
-		}
+// parseMachineName splits a machine name ("<image>", or "<image>-<suffix>" for
+// an instance) into the image name and the instance suffix. The machine name IS
+// the snapshot key (snapmgr.Key), so it resolves like snapmgr.SplitKey: an
+// exact match with a base image wins (the default instance); otherwise the name
+// splits at its LAST '-' and the prefix must be a base image with a valid
+// suffix (a trailing number or a custom name). isImage reports base image
+// names; a name that resolves to nothing is its own image (single instance).
+func parseMachineName(machine string, isImage func(string) bool) (image, suffix string) {
+	if isImage == nil || isImage(machine) {
+		return machine, ""
 	}
-	return machine, 0
+	if img, sfx, ok := snapmgr.SplitKey(machine, isImage); ok {
+		return img, sfx
+	}
+	return machine, ""
 }
 
 // runBootWSLList implements `omloader boot-wsl list`: it lists the guests

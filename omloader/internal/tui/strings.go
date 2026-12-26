@@ -56,6 +56,7 @@ type Strings struct {
 	MenuBootBB                                                                                                      string
 	AutoBootBanner, AutoBootCancelled                                                                               string
 	MenuShell, NotRunning, ShellHint                                                                                string
+	NewInstanceTitle, NewInstanceName, NewInstanceHelp                                                              string
 	KVM                                                                                                             KVMStrings
 }
 
@@ -137,8 +138,11 @@ func English() Strings {
 
 		MenuBootBB: "Boot with the busybox shell (this boot only)", AutoBootBanner: "Booting %s (%s) in %d s -- press any key to cancel", AutoBootCancelled: "Auto-boot cancelled.",
 		MenuShell: "Shell into guest", NotRunning: "That image has no running instance; boot it first (Enter on it), or boot-wsl shell will boot it on attach.",
-		ShellHint: "a: shell into the selected running instance",
-		NetTitle:  "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
+		ShellHint:        "a: shell into the selected running instance",
+		NewInstanceTitle: "New instance",
+		NewInstanceName:  "Instance name (empty = next free number)",
+		NewInstanceHelp:  "Each instance gets its own filesystem, snapshot tree and hostname. Name: letters and digits only (no '-', '_' or '@'), at most 24 characters; empty = the next free number.",
+		NetTitle:         "Network", SettingsTitle: "Settings (read-only, resolved config with source layer)",
 		HelpTitle:  "Help",
 		HelpScroll: "Up/Down/PgUp/PgDn: scroll    Esc / q / ?: close",
 		HelpPages: []HelpPage{
@@ -154,8 +158,8 @@ func English() Strings {
 			{"Images", []string{
 				"Enter       boot the image at once (continues current, no confirmation)",
 				"o / Right   open the snapshot tree (of the selected image or instance) (Left, h, Backspace, Esc: back)",
-				"n           boot a NEW parallel instance (own filesystem, hostname <image>-N; runs beside the others)",
-				"The base image row is only the template (read-only, never modified): Enter or n creates a new instance of it. Instances #0, #1, ... are listed below it (running / stopped / not started, size, snapshots); each has its own filesystem and snapshot tree. On an instance row: Enter boot (stopped) or attach (running), a shell, o snapshot tree, d delete, n new, Space/m menu.",
+				"n           new instance (optional name, empty = next free number; own filesystem, snapshot tree and hostname)",
+				"The base image row is only the template (read-only, never modified): Enter or n creates a new instance of it. Instances (#0, #1, ... or named ones) are listed below it (running / stopped / not started, size, snapshots); each has its own filesystem and snapshot tree. On an instance row: Enter boot (stopped) or attach (running), a shell, o snapshot tree, d delete, n new, Space/m menu.",
 				"Space or m  action menu (boot options, preview, open tree)     r  refresh the list",
 				"S shell, P power, 1-5 tabs, q / Esc quit.  The image booted last is preselected (boot.remember_last).",
 			}},

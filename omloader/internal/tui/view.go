@@ -292,7 +292,7 @@ func (m *Model) drawImages(c *Canvas) {
 				snaps = fmt.Sprint(in.Snaps)
 			}
 			m.putSegs(c, 0, y, w-1, []seg{
-				cell(trunc(m.instLabel(im.Name, in.Index, nw), nw), nw, StNormal), cell(state, 13, sst), cell(human(in.Size), 9, StFaint), cell("", 8, StNormal),
+				cell(trunc(m.instLabel(im.Name, in.Suffix, nw), nw), nw, StNormal), cell(state, 13, sst), cell(human(in.Size), 9, StFaint), cell("", 8, StNormal),
 				cell(snaps, 5, StNormal), cell("", 12, StCur), {"", StFaint},
 			}, sel)
 			continue
@@ -931,15 +931,15 @@ func shortVer(v string) string {
 	return v
 }
 
-// instLabel is the name cell of an instance row: a tree branch, #N and (when the
-// column is wide enough) the instance's key <image>-N.
-func (m *Model) instLabel(image string, n, w int) string {
+// instLabel is the name cell of an instance row: a tree branch, #N / the name
+// and (when the column is wide enough) the instance's key <image>-<suffix>.
+func (m *Model) instLabel(image, suffix string, w int) string {
 	branch := "\u2514"
 	if m.Th.ASCII {
 		branch = "`-"
 	}
-	s := fmt.Sprintf("  %s #%d", branch, n)
-	if full := s + "  " + instKey(image, n); strWidth(full) <= w {
+	s := fmt.Sprintf("  %s %s", branch, instDisplayName(suffix))
+	if full := s + "  " + instKey(image, suffix); strWidth(full) <= w {
 		return full
 	}
 	return s

@@ -10,12 +10,11 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
-	"omloader/internal/boot"
 	"omloader/internal/cache"
 	"omloader/internal/config"
+	"omloader/internal/snapmgr"
 )
 
 func init() { m4Commands["instance"] = runInstance }
@@ -23,7 +22,7 @@ func init() { m4Commands["instance"] = runInstance }
 // Cleanup item kinds.
 const (
 	cleanImage    = "image"    // an image directory (healthy or broken)
-	cleanInstance = "instance" // parallel instance <image>-N: its snapshot tree
+	cleanInstance = "instance" // instance <image>-<suffix>: its snapshot tree
 	cleanOrphan   = "orphan"   // snapshot tree of an image that no longer exists
 	cleanCache    = "cache"    // download cache
 )
@@ -43,9 +42,9 @@ func (c cleaner) data() string {
 // cleanEntry is one removable thing.
 type cleanEntry struct {
 	Kind    string
-	Name    string   // image name | "<image>-N" snapshot key | cache dir
+	Name    string   // image name | "<image>-<suffix>" snapshot key | cache dir
 	Image   string   // owning image (instance / orphan)
-	Index   int      // instance index
+	Suffix  string   // instance suffix ("" = the default instance)
 	Size    int64    // bytes
 	Problem string   // why an image is broken ("" = healthy)
 	Running bool     // a guest of it is up: not removable
@@ -65,18 +64,30 @@ func dirSize(p string) int64 {
 	return n
 }
 
-// instanceOf splits a snapshot directory name into (image, index) when it is
-// "<image>-N" of a known image; an exact image name wins over that reading.
-func instanceOf(dir string, images map[string]bool) (string, int, bool) {
-	if images[dir] {
-		return dir, 0, true
-	}
-	if i := strings.LastIndexByte(dir, '-'); i > 0 {
-		if n, err := strconv.Atoi(dir[i+1:]); err == nil && n >= 1 && strconv.Itoa(n) == dir[i+1:] && images[dir[:i]] {
-			return dir[:i], n, true
+// instanceOf splits a snapshot directory name into (image, suffix) when it is
+// "<image>-<suffix>" of a known image; an exact image name wins over that
+// reading (snapmgr.SplitKey: suffix "" = the default instance).
+func instanceOf(dir string, images map[string]bool) (string, string, bool) {
+	return snapmgr.SplitKey(dir, func(name string) bool { return images[name] })
+}
+
+// imageSet is the set of base image names (directories under imagesRoot): the
+// isImage predicate of snapmgr.SplitKey.
+func (c cleaner) imageSet() map[string]bool {
+	images := map[string]bool{}
+	if ents, err := os.ReadDir(c.imagesRoot); err == nil {
+		for _, e := range ents {
+			if e.IsDir() {
+				images[e.Name()] = true
+			}
 		}
 	}
-	return "", 0, false
+	return images
+}
+
+// inSet adapts a name set to the isImage func snapmgr.SplitKey / CheckInstance take.
+func inSet(images map[string]bool) func(string) bool {
+	return func(name string) bool { return images[name] }
 }
 
 func (c cleaner) imageProblem(name string) string {
@@ -116,15 +127,10 @@ func running(key string) bool { return instanceBusy(filepath.Join("/newroot", ke
 // list returns every image, instance, orphan snapshot tree and the cache.
 func (c cleaner) list() ([]cleanEntry, error) {
 	var out []cleanEntry
-	images := map[string]bool{}
+	images := c.imageSet()
 	ents, err := os.ReadDir(c.imagesRoot)
 	if err != nil && !os.IsNotExist(err) {
 		return nil, err
-	}
-	for _, e := range ents {
-		if e.IsDir() {
-			images[e.Name()] = true
-		}
 	}
 	snaps, _ := os.ReadDir(c.snapRoot)
 	deps := map[string][]string{}
@@ -132,17 +138,14 @@ func (c cleaner) list() ([]cleanEntry, error) {
 		if !e.IsDir() {
 			continue
 		}
-		img, idx, ok := instanceOf(e.Name(), images)
+		img, sfx, ok := instanceOf(e.Name(), images)
 		sz := dirSize(filepath.Join(c.snapRoot, e.Name()))
 		switch {
 		case !ok:
 			out = append(out, cleanEntry{Kind: cleanOrphan, Name: e.Name(), Size: sz, Running: running(e.Name())})
-		case idx == 0:
-			deps[img] = append(deps[img], e.Name())
-			out = append(out, cleanEntry{Kind: cleanInstance, Name: e.Name(), Image: img, Index: 0, Size: sz, Running: running(e.Name())})
 		default:
 			deps[img] = append(deps[img], e.Name())
-			out = append(out, cleanEntry{Kind: cleanInstance, Name: e.Name(), Image: img, Index: idx, Size: sz, Running: running(e.Name())})
+			out = append(out, cleanEntry{Kind: cleanInstance, Name: e.Name(), Image: img, Suffix: sfx, Size: sz, Running: running(e.Name())})
 		}
 	}
 	var imgs []cleanEntry
@@ -172,12 +175,66 @@ func (c cleaner) list() ([]cleanEntry, error) {
 	return out, nil
 }
 
-// removeInstance deletes the snapshot tree of parallel instance image-N.
-func (c cleaner) removeInstance(image string, idx int) error {
-	if idx < 1 {
-		return fmt.Errorf("instance index must be >= 1 (instance 0 is the image itself: use images rm)")
+// createInstance allocates instance `name` of image ("" = the next free
+// number), checks the suffix against the base image names and the instances
+// already on disk, and creates the instance's (empty) snapshot tree.
+func (c cleaner) createInstance(image, name string) (string, error) {
+	images := c.imageSet()
+	if !images[image] {
+		return "", fmt.Errorf("no image %s", image)
 	}
-	return c.removeSnapDir(boot.SnapKey(image, idx))
+	// The default instance always exists (it is the image itself); the rest
+	// are the snapshot trees on disk with this image's prefix.
+	used := map[string]bool{"": true}
+	taken := func(key string) bool { return fileExists(filepath.Join(c.snapRoot, key, "tree.json")) }
+	if ents, err := os.ReadDir(c.snapRoot); err == nil {
+		for _, e := range ents {
+			if !e.IsDir() || !fileExists(filepath.Join(c.snapRoot, e.Name(), "tree.json")) {
+				continue
+			}
+			if img, sfx, ok := instanceOf(e.Name(), images); ok && img == image {
+				used[sfx] = true
+			}
+		}
+	}
+	suffix := name
+	if suffix == "" {
+		suffix = snapmgr.NextSuffix(used)
+	}
+	if err := snapmgr.CheckInstance(image, suffix, inSet(images), taken); err != nil {
+		return "", err
+	}
+	key := snapmgr.Key(image, suffix)
+	st, err := snapmgr.Open(c.snapRoot, key, true)
+	if err != nil {
+		return "", err
+	}
+	if res, err := config.Load(c.cfgPath, filepath.Join(c.imagesRoot, image, "image.yaml")); err == nil {
+		st.WithImage(res, filepath.Join(c.imagesRoot, image))
+	}
+	return key, st.Save()
+}
+
+// removeInstance deletes the snapshot tree of instance image-SUFFIX (and, with
+// withData, its data volumes). The default instance (suffix "") is the image
+// itself: `images rm` removes it.
+func (c cleaner) removeInstance(image, suffix string, withData bool) error {
+	if suffix == "" {
+		return fmt.Errorf("instance name required (the default instance is the image itself: use images rm)")
+	}
+	if err := snapmgr.CheckSuffix(suffix); err != nil {
+		return err
+	}
+	key := snapmgr.Key(image, suffix)
+	if err := c.removeSnapDir(key); err != nil {
+		return err
+	}
+	if withData {
+		if err := os.RemoveAll(filepath.Join(c.data(), key)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (c cleaner) removeSnapDir(key string) error {
@@ -302,16 +359,22 @@ func runImagesRm(args []string, out, errw io.Writer) int {
 	return 0
 }
 
-// runInstance: omloader instance rm IMAGE N | omloader instance ls
+// runInstance: omloader instance create|list|rm (ls = alias for list)
 func runInstance(args []string, out, errw io.Writer) int {
-	usage := "usage: omloader instance rm IMAGE N [--snap-root D] [-c omloader.yaml]\n       omloader instance ls [--snap-root D]\n"
-	if len(args) < 1 || (args[0] != "rm" && args[0] != "ls") {
+	usage := `usage: omloader instance create IMAGE [NAME] [--images-root D] [--snap-root D] [-c omloader.yaml]   (no NAME: the next free number)
+       omloader instance list [--image X] [--images-root D] [--snap-root D] [-c omloader.yaml]
+       omloader instance rm IMAGE SUFFIX [--with-data] [--images-root D] [--snap-root D] [-c omloader.yaml]
+`
+	if len(args) < 1 || (args[0] != "create" && args[0] != "list" && args[0] != "ls" && args[0] != "rm") {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
-	fl := flag.NewFlagSet("instance "+args[0], flag.ContinueOnError)
+	op := args[0]
+	fl := flag.NewFlagSet("instance "+op, flag.ContinueOnError)
 	fl.SetOutput(errw)
 	resolve := cleanerFlags(fl)
+	only := fl.String("image", "", "list: only this image")
+	withData := fl.Bool("with-data", false, "rm: also delete the instance's data volumes")
 	pos, err := parse(fl, args[1:])
 	if err != nil {
 		return 1
@@ -321,14 +384,14 @@ func runInstance(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, "error:", err)
 		return 1
 	}
-	if args[0] == "ls" {
+	if op == "list" || op == "ls" {
 		all, err := cl.list()
 		if err != nil {
 			fmt.Fprintln(errw, "error:", err)
 			return 1
 		}
 		for _, e := range all {
-			if e.Kind == cleanInstance {
+			if e.Kind == cleanInstance && (*only == "" || e.Image == *only) {
 				st := "stopped"
 				if e.Running {
 					st = "running"
@@ -338,18 +401,32 @@ func runInstance(args []string, out, errw io.Writer) int {
 		}
 		return 0
 	}
-	n, aerr := 0, error(nil)
-	if len(pos) == 2 {
-		n, aerr = strconv.Atoi(pos[1])
+	if op == "create" {
+		if len(pos) != 1 && len(pos) != 2 {
+			fmt.Fprint(errw, usage)
+			return 1
+		}
+		name := ""
+		if len(pos) == 2 {
+			name = pos[1]
+		}
+		key, err := cl.createInstance(pos[0], name)
+		if err != nil {
+			fmt.Fprintln(errw, "error:", err)
+			return 1
+		}
+		fmt.Fprintf(out, "created instance %s\n", key)
+		return 0
 	}
-	if len(pos) != 2 || aerr != nil {
+	// rm
+	if len(pos) != 2 {
 		fmt.Fprint(errw, usage)
 		return 1
 	}
-	if err := cl.removeInstance(pos[0], n); err != nil {
+	if err := cl.removeInstance(pos[0], pos[1], *withData); err != nil {
 		fmt.Fprintln(errw, "error:", err)
 		return 1
 	}
-	fmt.Fprintf(out, "removed instance %s-%d\n", pos[0], n)
+	fmt.Fprintf(out, "removed instance %s\n", snapmgr.Key(pos[0], pos[1]))
 	return 0
 }

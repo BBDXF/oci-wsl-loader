@@ -1,13 +1,19 @@
 package tui
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+	"strings"
 
-// The Images list shows every base image followed by its instances (#0 is the
-// first one, #N the parallel ones; running or kept on disk) as indented rows.
-// m.isel is the image, m.isub the selected row within the image's block: 0 = the
-// base image itself, k > 0 = its k-th instance row. Without instance support in
-// the service (InstanceInfoer) an image has no instance rows and its own row
-// stands for the single instance.
+	"omloader/internal/snapmgr"
+)
+
+// The Images list shows every base image followed by its instances (the default
+// instance #0, numbered ones #N and custom-named ones, running or kept on disk)
+// as indented rows. m.isel is the image, m.isub the selected row within the
+// image's block: 0 = the base image itself, k > 0 = its k-th instance row.
+// Without instance support in the service (InstanceInfoer) an image has no
+// instance rows and its own row stands for the single instance.
 
 type flatRow struct{ img, sub int }
 
@@ -56,13 +62,29 @@ func (m *Model) loadInstances() {
 // instMode reports whether the image is shown as base row + instance rows.
 func (m *Model) instMode(image string) bool { return len(m.inst[image]) > 0 }
 
+// instKey is the snapshot key of an instance: the image name for the default
+// instance (suffix ""), <image>-N / <image>-<name> otherwise.
+func instKey(image, suffix string) string { return snapmgr.Key(image, suffix) }
+
+// instDisplayName is how an instance row is labelled: the default instance is
+// #0, a numbered one #N, a named one its name.
+func instDisplayName(suffix string) string {
+	if suffix == "" {
+		return "#0"
+	}
+	if n, err := strconv.Atoi(suffix); err == nil && strconv.Itoa(n) == suffix {
+		return "#" + suffix
+	}
+	return suffix
+}
+
 // imageRowKey handles keys on a base-image row of an image with instance rows:
 // the base image is a template, so its actions create an instance.
 func (m *Model) imageRowKey(k Key, act string) {
 	img := m.curImage()
 	switch {
 	case act == "select" || k.Rune == 'n' && k.Name == "":
-		m.newInstance(img, nil)
+		m.newInstance(img)
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
 		items := []string{"New instance", L.MenuPreview}
 		kvm := isKVM(m.images[m.isel]) && m.kvmSvc() != nil
@@ -73,7 +95,7 @@ func (m *Model) imageRowKey(k Key, act string) {
 		m.menu(img, items, func(i int) {
 			switch {
 			case i == 0:
-				m.newInstance(img, nil)
+				m.newInstance(img)
 			case i == 1:
 				m.dryRun(img, "current", false)
 			case i == 2 && kvm:
@@ -115,20 +137,20 @@ func (m *Model) instanceKey(k Key, act string) {
 	case act == "select":
 		m.enterInstance(img, in)
 	case k.Rune == 'a' && k.Name == "":
-		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img, Index: in.Index}}, true
+		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img, Suffix: in.Suffix}}, true
 	case k.Rune == 'o' && k.Name == "" || k.Name == "right":
-		m.OpenImage(instKey(img, in.Index))
+		m.OpenImage(instKey(img, in.Suffix))
 	case k.Rune == 'd' && k.Name == "" || k.Name == "del":
 		m.deleteInstance(img, in)
 	case k.Rune == 'n' && k.Name == "":
-		m.newInstance(img, nil)
+		m.newInstance(img)
 	case k.Rune == ' ' && k.Name == "" || k.Rune == 'm' && k.Name == "" || k.Name == "menu":
-		m.menu(fmt.Sprintf("%s instance #%d", img, in.Index), []string{"Boot / attach", "Open the snapshot tree", "Delete this instance", L.Cancel}, func(i int) {
+		m.menu(fmt.Sprintf("%s instance %s", img, instDisplayName(in.Suffix)), []string{"Boot / attach", "Open the snapshot tree", "Delete this instance", L.Cancel}, func(i int) {
 			switch i {
 			case 0:
 				m.enterInstance(img, in)
 			case 1:
-				m.OpenImage(instKey(img, in.Index))
+				m.OpenImage(instKey(img, in.Suffix))
 			case 2:
 				m.deleteInstance(img, in)
 			}
@@ -145,20 +167,20 @@ func (m *Model) instanceKey(k Key, act string) {
 // durable layer: it continues where it left off).
 func (m *Model) enterInstance(img string, in InstanceRow) {
 	if in.Running {
-		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img, Index: in.Index}}, true
+		m.res, m.done = Result{Kind: ResAttach, Boot: BootRequest{Image: img, Suffix: in.Suffix}}, true
 		return
 	}
-	m.bootNowIndex(img, in.Index, "current", false)
+	m.bootNowSuffix(img, in.Suffix, "current", false)
 }
 
 func (m *Model) deleteInstance(img string, in InstanceRow) {
-	key := instKey(img, in.Index)
+	key := instKey(img, in.Suffix)
 	if in.Running {
 		m.message(L.Info, false, key+" is running: shut it down first.")
 		return
 	}
 	if !in.Exists {
-		m.message(L.Info, false, fmt.Sprintf("Instance #%d has not been started yet: nothing to delete.", in.Index))
+		m.message(L.Info, false, fmt.Sprintf("Instance %s has not been started yet: nothing to delete.", instDisplayName(in.Suffix)))
 		return
 	}
 	cl, ok := m.Svc.(Cleaner)
@@ -177,10 +199,36 @@ func (m *Model) deleteInstance(img string, in InstanceRow) {
 	})
 }
 
-// instKey is the snapshot key of an instance: the image name for #0, <image>-N otherwise.
-func instKey(image string, n int) string {
-	if n <= 0 {
-		return image
+// usedSuffixes are the instance suffixes of an image taken by an existing or
+// running instance (for the auto-number and the collision check of `n`).
+func (m *Model) usedSuffixes(image string) map[string]bool {
+	used := map[string]bool{}
+	for _, in := range m.inst[image] {
+		if in.Exists || in.Running {
+			used[in.Suffix] = true
+		}
 	}
-	return fmt.Sprintf("%s-%d", image, n)
+	for _, x := range m.runningOfImage(image) {
+		used[x.Suffix] = true
+	}
+	return used
+}
+
+// checkInstanceName validates a new instance suffix of image against the base
+// image names and the instances already on disk (snapmgr.CheckInstance).
+func (m *Model) checkInstanceName(image, suffix string) error {
+	isImage := func(name string) bool {
+		for _, im := range m.images {
+			if im.Name == name {
+				return true
+			}
+		}
+		return false
+	}
+	used := m.usedSuffixes(image)
+	taken := func(key string) bool {
+		sfx, ok := strings.CutPrefix(key, image+"-")
+		return ok && used[sfx]
+	}
+	return snapmgr.CheckInstance(image, suffix, isImage, taken)
 }
