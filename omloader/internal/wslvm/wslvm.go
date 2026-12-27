@@ -241,8 +241,12 @@ func InternalIP() string {
 
 // WindowEnv is the environment that lets QEMU's SDL window reach the Windows desktop through WSLg.
 func WindowEnv() []string {
-	// SDL is pinned to X11 (WSLg serves it too) with the software renderer: no Wayland client libraries and no GPU are shipped
-	return []string{"DISPLAY=:0", "SDL_VIDEODRIVER=x11", "SDL_RENDER_DRIVER=software", "XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir", "PULSE_SERVER=unix:/mnt/wslg/PulseServer"}
+	// SDL is pinned to X11 (WSLg serves it too) with the software renderer: no Wayland client libraries and no GPU are shipped.
+	// WSLg's Xwayland does not deliver XI_RawMotion; force SDL's X11 warp-based relative mouse
+	// so guest pointer motion has a chance of staying in sync.
+	return []string{"DISPLAY=:0", "SDL_VIDEODRIVER=x11", "SDL_RENDER_DRIVER=software",
+		"SDL_VIDEO_X11_XINPUT=0", "SDL_MOUSE_RELATIVE_MODE_WARP=1", "SDL_VIDEO_X11_WMCLASS=omloader",
+		"XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir", "PULSE_SERVER=unix:/mnt/wslg/PulseServer"}
 }
 
 // WindowSupport reports why the SDL window cannot be used ("" nil error = it can): WSLg must be present and this QEMU must have

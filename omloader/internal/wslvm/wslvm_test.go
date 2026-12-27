@@ -46,6 +46,12 @@ func TestArgsSpiceNoneAndErrors(t *testing.T) {
 	if b := c.Banner(); !strings.Contains(b, "spice://172.31.140.108:5930") {
 		t.Errorf("spice banner with internal IP: %s", b)
 	}
+	env := strings.Join(WindowEnv(), " ")
+	for _, w := range []string{"SDL_VIDEO_X11_XINPUT=0", "SDL_MOUSE_RELATIVE_MODE_WARP=1"} {
+		if !strings.Contains(env, w) {
+			t.Errorf("WindowEnv lacks %q: %s", w, env)
+		}
+	}
 	c.Display = DisplayNone
 	if a, _ = c.Args(); strings.Contains(strings.Join(a, " "), "-vnc") {
 		t.Error("none must not open a display server")

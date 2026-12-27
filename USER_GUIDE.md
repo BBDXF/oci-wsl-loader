@@ -223,7 +223,7 @@ Pull 界面的目录里 `kind=vm` 的条目是 LXD 虚拟机镜像（有的带�
 - **快照**：和其他镜像一样的快照树（`o` 打开）；VM 的快照是 qcow2 backing 链，创建/回滚/删除叶子都支持。带子节点的快照暂不支持合并删除。
 - **磁盘**：qcow2 是稀疏文件，只占实际用到的空间；第一层比基础盘大时，guest 首次启动会自己把根分区和文件系统扩到该大小（LXD 镜像自带 growpart，已实测 4G→20G）。大小只在实例第一次建盘（或回滚到 base）时生效，之后不能在向导里再改。
 - **配置**：image.yaml 的 `vm:` 块可设 `memory`（默认 2G）、`cpus`（默认 min(4, 主机核数)）、`display`（`spice` 默认 / `window` / `vnc` / `none`）；`--accept-defaults` 会尊重这里的显式设置。
-- **关于 `window` 模式**：仅保留兼容，未做增强。WSLg 的 `rdprail-shell`/XWayland 无法给 QEMU SDL 窗口提供原生标题栏、拖动/最大化/关闭、指针同步与剪贴板；SDL 相对鼠标在 XWayland 下不发 `XI_RawMotion`，属上游未修问题，QEMU 参数无法根治。需要原生窗口手感请用默认的 `spice`。
+- **关于 `window` 模式**：仅保留兼容，只做了最小环境微调（`SDL_VIDEO_X11_XINPUT=0` + `SDL_MOUSE_RELATIVE_MODE_WARP=1` + `SDL_VIDEO_X11_WMCLASS=omloader`，让 SDL 尝试 warp 相对鼠标并给 WSLg 一个 WM_CLASS 用于应用分组）。WSLg 的 `rdprail-shell`/XWayland 仍无法给 QEMU SDL 窗口提供原生标题栏、拖动/最大化/关闭、指针同步与剪贴板：QEMU 11.2 的 SDL UI 本身不实现剪贴板，XWayland 也不发 `XI_RawMotion`，属上游限制，QEMU 参数无法根治。需要原生窗口手感请用默认的 `spice`。
 - **限制**：无 GPU 加速（软件渲染）；LXD 镜像自带的 incus-agent 在这里不运行，启动日志里会有一两行 agent 报错，无影响。Alpine 的 cloud 变体应用向导时键盘模块会报错、主机名要重启后才生效（Alpine 的 hostname 服务早于 cloud-init），账户和时区正常。
 
 ## 导入本地 rootfs
