@@ -40,7 +40,7 @@ wsl -d oci-wsl-loader     # 登录直达 TUI
 - **独立系统启动**：容器/rootfs 挂成只读 base + overlayfs COW，nspawn 在共享 WSL 内核上启动 guest 自己的 init。
 - **快照与回滚**：COW 快照，回滚 = 删 COW 层，几秒还原。
 - **在线拉取**：simplestreams（linuxcontainers / Ubuntu）和 **WSL 官方发行版源**（微软 `wsl --list --online` 同一份目录：Ubuntu、Debian、Kali、Arch、Fedora、openSUSE、AlmaLinux 等）拉真实发行版，sha256 校验；也能导入本地 `wsl --export` 的 rootfs。
-- **虚拟机镜像（嵌套 KVM）**：LXD VM 镜像（含带桌面的 Ubuntu 等）在 WSL 里用 QEMU/KVM 运行，同样有只读 base + 快照树（qcow2 backing 链）、多实例；桌面默认通过 QEMU 的 **SPICE** 输出，用 Windows 上的 `virt-viewer` 连 `spice://localhost:5930`（原生窗口标题/拖动/最大化/关闭、鼠标同步、剪贴板共享；guest 装 `spice-vdagent` + 桌面）。也可用内置 noVNC 网页 `http://localhost:6080/` 或 VNC 客户端 `localhost:5900`。需要 `.wslconfig` 里 `nestedVirtualization=true`。
+- **虚拟机镜像（嵌套 KVM）**：LXD VM 镜像（含带桌面的 Ubuntu 等）在 WSL 里用 QEMU/KVM 运行，同样有只读 base + 快照树（qcow2 backing 链）、多实例；桌面默认通过 QEMU 的 **SPICE** 输出，用 Windows 上的 `virt-viewer` 连 `spice://<WSL内部IP>:5930`（启动时 banner / TUI 打印实际地址，无内部 IP 时回退 `localhost`；原生窗口标题/拖动/最大化/关闭、鼠标同步、剪贴板共享，guest 装 `spice-vdagent` + 桌面）。也可用内置 noVNC 网页 `http://localhost:6080/` 或 VNC 客户端 `localhost:5900`。需要 `.wslconfig` 里 `nestedVirtualization=true`。
 - **多实例并行**：同一镜像按 `--index N` 开多个独立实例，各有挂载点与持久快照树。
 - **Shell 直达**：`omloader shell <镜像>`（别名 `s`）一条命令进入 guest shell，像 `wsl -d`。
 - **管理 TUI**：列表 / 快照树 / 拉取 / 多实例附加，都在一个界面完成。
