@@ -300,7 +300,7 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 		display = spec.Display
 	}
 	cfg := wslvm.Config{Name: key, Index: vmPortIndex(b.suffix), Suffix: b.suffix, Disk: filepath.Join(st.Dir(), id+".qcow2"), Vars: filepath.Join(st.Dir(), "vars.fd"),
-		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass}
+		MemMiB: vmMemMiB(spec), CPUs: vmCPUs(spec), Display: display, QMP: filepath.Join(vmRunDir(key), "qmp.sock"), VNCPassword: pass, SpiceAddr: wslvm.InternalIP()}
 	if seed != nil {
 		cfg.SeedDir = filepath.Join(vmRunDir(key), "cidata") // written below, before QEMU starts
 	}
@@ -374,7 +374,11 @@ func runBootWSLVM(b vmBoot, out, errw io.Writer) int {
 			}
 		}
 	case wslvm.DisplaySpice:
-		info.Spice = fmt.Sprintf("spice://localhost:%d", p.Spice)
+		addr := cfg.SpiceAddr
+		if addr == "" {
+			addr = "localhost"
+		}
+		info.Spice = fmt.Sprintf("spice://%s:%d", addr, p.Spice)
 	}
 	fmt.Fprint(out, cfg.Banner())
 

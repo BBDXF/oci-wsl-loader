@@ -8,6 +8,7 @@ package wslvm
 
 import (
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,6 +66,9 @@ type Config struct {
 	VNCPasswordFile string
 	// VNCPassword is only shown in the banner (the secret itself is read from VNCPasswordFile).
 	VNCPassword string
+	// SpiceAddr is the address printed for SPICE clients (the WSL eth0 IP when available,
+	// otherwise localhost). The server itself binds 0.0.0.0 so both work.
+	SpiceAddr string
 }
 
 // Defaults for unset values.
@@ -148,7 +152,7 @@ func (c Config) Args() ([]string, error) {
 			"-vnc", fmt.Sprintf("127.0.0.1:%d,websocket=on%s", p.VNC-5900, pw))
 	case DisplaySpice:
 		a = append(a, "-display", "none", "-device", "qxl-vga,vgamem_mb=32",
-			"-spice", spiceArg(p.Spice, pw != ""),
+			"-spice", spiceArg("0.0.0.0", p.Spice, pw != ""),
 			"-chardev", "spicevmc,id=vdagent,name=vdagent",
 			"-device", "virtserialport,bus=vserial0.0,chardev=vdagent,name=com.redhat.spice.0")
 	case DisplayNone:
@@ -180,7 +184,11 @@ func (c Config) Banner() string {
 		fmt.Fprintf(&b, "  desktop in your browser : http://localhost:%d/\n", p.Web)
 		fmt.Fprintf(&b, "  VNC client              : localhost:%d\n", p.VNC)
 	case DisplaySpice:
-		fmt.Fprintf(&b, "  SPICE client (virt-viewer): spice://localhost:%d\n", p.Spice)
+		addr := c.SpiceAddr
+		if addr == "" {
+			addr = "localhost"
+		}
+		fmt.Fprintf(&b, "  SPICE client (virt-viewer): spice://%s:%d\n", addr, p.Spice)
 	}
 	if c.VNCPassword != "" && c.Display != DisplayNone {
 		fmt.Fprintf(&b, "  desktop password        : %s   (the default account password; change it in the first-boot form)\n", c.VNCPassword)
@@ -199,11 +207,36 @@ func orInt(v, d int) int {
 	return v
 }
 
-func spiceArg(port int, password bool) string {
+func spiceArg(addr string, port int, password bool) string {
 	if password {
-		return fmt.Sprintf("addr=127.0.0.1,port=%d,password-secret=vncpw", port)
+		return fmt.Sprintf("addr=%s,port=%d,password-secret=vncpw", addr, port)
 	}
-	return fmt.Sprintf("addr=127.0.0.1,port=%d,disable-ticketing=on", port)
+	return fmt.Sprintf("addr=%s,port=%d,disable-ticketing=on", addr, port)
+}
+
+// InternalIP returns the WSL2 eth0 IPv4 address (reachable from Windows on the
+// vEthernet(WSL) network), or "" when none is available (callers fall back to localhost).
+func InternalIP() string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, ifc := range ifs {
+		if ifc.Name != "eth0" {
+			continue
+		}
+		addrs, err := ifc.Addrs()
+		if err != nil {
+			return ""
+		}
+		for _, a := range addrs {
+			if v, ok := a.(*net.IPNet); ok && v.IP.To4() != nil && !v.IP.IsLoopback() {
+				return v.IP.String()
+			}
+		}
+		return ""
+	}
+	return ""
 }
 
 // WindowEnv is the environment that lets QEMU's SDL window reach the Windows desktop through WSLg.
