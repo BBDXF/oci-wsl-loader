@@ -174,6 +174,7 @@ func (c Config) Banner() string {
 	switch c.Display {
 	case DisplayWindow:
 		fmt.Fprintf(&b, "  desktop window          : opens on your Windows desktop (WSLg); Ctrl+Alt+G releases the mouse\n")
+		fmt.Fprintf(&b, "  note: under WSLg the SDL window has no native titlebar/drag/close, no mouse sync or clipboard; use display: spice for those\n")
 		fmt.Fprintf(&b, "  or in your browser      : http://localhost:%d/   (VNC client: localhost:%d)\n", p.Web, p.VNC)
 	case "", DisplayVNC:
 		fmt.Fprintf(&b, "  desktop in your browser : http://localhost:%d/\n", p.Web)

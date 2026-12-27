@@ -1062,14 +1062,14 @@ var _ tui.InstanceInfoer = (*realSvc)(nil)
 // vmNote is the one-line "how to reach it" text of a running VM.
 func vmNote(v vmInfo) string {
 	var p []string
-	if v.Display == wslvm.DisplayWindow {
-		p = append(p, "desktop window (Windows)")
-	}
 	switch {
+	case v.Spice != "":
+		p = append(p, "virt-viewer "+v.Spice)
 	case v.Web != "":
 		p = append(p, "desktop "+v.Web)
-	case v.Spice != "":
-		p = append(p, "spice "+v.Spice)
+	}
+	if v.Display == wslvm.DisplayWindow {
+		p = append(p, "desktop window (Windows, WSLg)")
 	}
 	if v.VNC != "" {
 		p = append(p, "vnc "+v.VNC)

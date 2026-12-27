@@ -23,7 +23,11 @@ func (m *Model) initGate(image, notice string, boot func()) bool {
 	for i, r := range rows {
 		labels[i], vals[i] = r.Key+" ["+r.Source+"]", r.Value
 	}
-	lines := []string{notice, "Fields marked [image] keep the image's own value unless you change them."}
+	lines := []string{
+		notice,
+		"Fields marked [image] keep the image's own value unless you change them.",
+		"display spice: Windows virt-viewer (native window, mouse sync, clipboard via guest spice-vdagent); window: WSLg SDL (limited titlebar/drag/mouse/clipboard); vnc: browser; none: headless.",
+	}
 	m.form("First boot: "+image, lines, labels, vals, func(v []string) {
 		if err := in.InitSave(image, v); err != nil {
 			m.dlg = nil

@@ -1,6 +1,9 @@
 package tui
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 type initSvc struct {
 	*fakeSvc
@@ -25,6 +28,9 @@ func TestInitFormBlocksBootAndAutoBoot(t *testing.T) {
 	}
 	if m.dlg.Labels[1] != "hostname [image]" || m.Done() {
 		t.Errorf("labels %v", m.dlg.Labels)
+	}
+	if !strings.Contains(strings.Join(m.dlg.Lines, " "), "display spice") {
+		t.Errorf("missing SPICE guidance: %v", m.dlg.Lines)
 	}
 	keys(m, "\n\n") // confirm both rows
 	if !m.Done() || m.Result().Kind != ResBoot || m.Result().Boot.Image != "alpine" {

@@ -80,6 +80,9 @@ func TestVMSettingsDefaults(t *testing.T) {
 	if got := vmNote(vmInfo{Web: "http://localhost:6080/", VNC: "localhost:5900", SSH: "localhost:2222", RDP: "localhost:13389"}); !strings.Contains(got, "desktop http://localhost:6080/") || !strings.Contains(got, "ssh localhost:2222") {
 		t.Fatal(got)
 	}
+	if got := vmNote(vmInfo{Display: "spice", Spice: "spice://localhost:5930", SSH: "localhost:2222", RDP: "localhost:13389"}); !strings.Contains(got, "virt-viewer spice://localhost:5930") || strings.Contains(got, "desktop window") {
+		t.Fatal(got)
+	}
 }
 
 // TestVMSeedAndPassword: the wizard values become the cloud-init seed (kept fields stay the image's own), the
